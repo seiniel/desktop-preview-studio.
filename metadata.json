@@ -1,0 +1,5 @@
+{
+  "name": "desktop-preview-studio",
+  "description": "Minimal web entry point for the imported seiniel/desktop-preview-studio. repository.",
+  "requestFramePermissions": []
+}
