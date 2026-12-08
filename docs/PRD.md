@@ -1,214 +1,139 @@
-# PRD --- Desktop Preview Studio
+# PRD — Desktop Preview Studio
 
-**Versión:** 1.0  
-**Estado:** Borrador inicial  
-**Plataforma objetivo:** Web app, optimizada para Android  
-**Usuario principal:** Desarrollador frontend que trabaja desde un teléfono y no dispone de laptop
+**Versión:** 2.0  
+**Estado:** Versión B funcional (fases base implementadas) + hoja de ruta ampliada en 10 fases  
+**Plataforma objetivo:** Aplicación web **mobile-first** en español (`lang="es"`), optimizada para Android, conforme a **WCAG 2.2 AA**  
+**Usuario principal:** Creador o desarrollador web que diseña y revisa proyectos desktop desde un teléfono móvil (uso personal inicial, sin registro público obligatorio)
+
+---
 
 ## 1. Resumen del producto
 
-Desktop Preview Studio es una herramienta web que permite crear, editar y visualizar páginas web con dimensiones de escritorio desde un teléfono móvil. Su propósito es acercar una experiencia de desarrollo y diseño desktop a usuarios que trabajan exclusivamente desde Android.
+Desktop Preview Studio es una aplicación web **mobile-first** con interfaz conversacional y vista previa simultánea que permite planificar, construir, editar e inspeccionar proyectos web con dimensiones reales de escritorio (`1280`, `1366`, `1440` y `1920 px`) desde un teléfono Android o escritorio.
 
-La aplicación combinará un simulador de viewport de escritorio, carga de proyectos, un agente de diseño conversacional con IA, vista previa en vivo y comparación de dos variantes de diseño.
+El producto se enfoca inicialmente en **landing pages** y combina un simulador de viewport desktop aislado, comparación de variantes independientes (**Diseño A** y **Diseño B**), persistencia local en **IndexedDB**, un backend propio en **Node.js + Express + TypeScript** conectado a **Gemini API** y edición controlada mediante **Unified Diff**.
 
-## 2. Problema
+Sobre esa base ya operativa en **Versión B**, el producto evoluciona hacia un flujo guiado desde **vista previa completamente en blanco** con descubrimiento conversacional, **Sitemap** y **Wireframes** con aprobación independiente, **agente multimodal** (texto, imágenes, archivos, audio, vídeo y referencias visuales), **generación visual con Nano Banana**, soporte progresivo para **TypeScript, React, Next.js y frameworks compatibles**, **persistencia híbrida (IndexedDB + Supabase)**, **gestión de carpetas locales e integración bidireccional con GitHub**, así como **gestión de dependencias e integraciones externas** bajo aprobación humana explícita.
 
-Desde un teléfono es difícil comprobar cómo se verá una página web en una pantalla de escritorio. Las vistas responsive de los navegadores suelen adaptar el contenido al móvil, mientras que el usuario necesita inspeccionar el diseño con un ancho real de escritorio.
+---
 
-Además, crear y modificar diseños web desde el teléfono puede requerir alternar entre herramientas, código y previsualización, haciendo el flujo lento y poco cómodo.
+## 2. Estado actual implementado vs. funcionalidades futuras
 
-## 3. Objetivos
+Para evitar ambigüedades entre lo ya disponible en el repositorio y la evolución planificada, el producto distingue dos niveles:
 
-- Simular un viewport de escritorio real desde Android.
-- Permitir crear diseños web desde cero mediante instrucciones en lenguaje natural.
-- Editar diseños existentes con un agente de diseño IA.
-- Ver los cambios de código reflejados en una vista previa en vivo.
-- Comparar dos variantes de diseño independientes.
-- Mantener las funciones de visualización e importación al añadir capacidades de IA.
-- Ofrecer una interfaz usable tanto en orientación vertical como horizontal.
+### 2.1 Implementado actualmente (Versión B y `server/`)
+- **Interfaz mobile-first (`lang="es"`):** vista previa arriba y chat debajo visibles simultáneamente en móvil vertical (`portrait`), chat lateral en móvil horizontal (`landscape`) y en escritorio (`>= 1024 px`) con divisor ajustable. Fuente `Inter` local (`@fontsource/inter`) y acento `#FF3B3B`.
+- **Simulador desktop y vista previa aislada:** anchos CSS reales (`1280`, `1366`, `1440`, `1920 px`), `Fit` y zoom (`25 %`, `50 %`, `75 %`, `100 %`), los 7 controles de scroll, modo limpio, pantalla completa con salida accesible, `iframe` con `sandbox="allow-scripts"` y protocolo `postMessage` cerrado.
+- **Proyectos estáticos y exportación:** importación de proyectos **HTML, CSS y JavaScript**, carga de **URLs externas** en modo solo visualización y exportación de variantes en **ZIP** (`fflate`).
+- **Persistencia local deduplicada:** **IndexedDB** con deduplicación por **SHA-256** y referencias compartidas a `Blob`s, límite `50 MB` por proyecto (aviso a `40 MB`) y hasta `20 checkpoints` por variante.
+- **Variantes A/B:** gestión aislada de **Diseño A** y **Diseño B**, duplicación independiente, pestañas A/B en `< 1024 px` y comparación dividida en `>= 1024 px`.
+- **Agente IA y seguridad en servidor:** backend **Node.js + Express + TypeScript** con `GEMINI_API_KEY` exclusiva en servidor, modelos configurados en código (`gemini-4-hydrogen`, `gemini-3.1-flash-lite` y `gemini-3.6-flash`), *rate limit* (`10 req/min/IP`, `100 req/día/IP`), topes de tokens (`20.000` entrada / `8.000` salida), cuota global (`500.000` tokens/día con aviso `80 %` y bloqueo `100 %`), adjuntos de hasta 3 imágenes de referencia, búsqueda web opcional en el chat, **Unified Diff** revisable antes de aplicar, validación sobre copia temporal con botón de regeneración y detector de modificaciones destructivas.
 
-## 4. Usuarios y escenario principal
+### 2.2 Funcionalidades futuras planificadas (Fases 1 a 10)
+- Consolidación final de Versión B (estabilidad móvil, accesibilidad y visor Unified Diff en `portrait`).
+- Creación de proyectos con **vista previa completamente en blanco** al inicio.
+- **Planificación conversacional** (recopilación de información del proyecto y landing page).
+- Generación de **Sitemap** (con aprobación independiente) y **Wireframes opcionales** (con aprobación independiente).
+- **Agente multimodal completo** (archivos adicionales, audio, vídeo y análisis avanzado de referencias visuales).
+- **Generación y edición visual con Nano Banana mediante Gemini** (fotografías, ilustraciones, logotipos, identidad visual y edición de imágenes; pendiente de validación de modelo y cuota).
+- Soporte progresivo para **TypeScript, React, Next.js y otros frameworks compatibles**.
+- **Persistencia híbrida** con **Supabase PostgreSQL**, **Supabase Storage** y sincronización vía backend **Node.js**.
+- **Gestión avanzada de carpetas locales** (considerando restricciones móviles de File System Access API) e **integración bidireccional con GitHub** (repositorios, commits, push, historial, comparación de cambios, detección de conflictos y confirmación antes de sobrescribir).
+- **Gestión de dependencias** e **integraciones externas** (SEO, correo electrónico, redes sociales, CRM y APIs externas) siempre con aprobación previa del usuario.
 
-**Usuario principal:** persona que aprende o desarrolla frontend y dispone únicamente de un teléfono Android.
+---
 
-**Escenario:** el usuario abre Desktop Preview Studio, crea o importa un proyecto, pide al agente cambios de diseño mediante chat y observa el resultado en un viewport desktop simulado. Puede crear una segunda variante y comparar ambas.
+## 3. Problema y objetivos
 
-## 5. Funcionalidades y requisitos
+### Problema
+Diseñar, revisar y mantener landing pages o aplicaciones web desde un teléfono móvil presenta tres fricciones principales: los navegadores móviles adaptan las páginas a pantallas estrechas en lugar de mostrar dimensiones desktop reales; alternar entre editor, archivos, terminal y vista previa es lento en pantallas pequeñas; y las herramientas generativas sin control suelen sobrescribir código, romper diseño o introducir dependencias sin supervisión.
 
-### 5.1 Simulador de escritorio
+### Objetivos
+- Simular con precisión un viewport desktop real (`1280`–`1920 px`) manteniendo simultáneamente visibles vista previa y chat en móvil vertical.
+- Guiar la creación de proyectos desde un lienzo en blanco mediante entrevista conversacional, **Sitemap** aprobado por separado y **Wireframe** opcional aprobado por separado.
+- Mantener al usuario como **autoridad final** en toda decisión arquitectónica, visual, de código, dependencias, integraciones o sincronización.
+- Proteger secretos, sistema de archivos local, repositorios e historial mediante validación previa, confirmaciones explícitas y arquitectura híbrida segura.
 
-- Viewport virtual con anchos predefinidos: 1280, 1366, 1440 y 1920 px.
-- Mantener el ancho CSS del viewport seleccionado; no convertirlo automáticamente en un diseño responsive móvil.
-- Escalar la visualización para que quepa en el teléfono sin cambiar las dimensiones internas del viewport.
-- Permitir desplazamiento horizontal y vertical.
-- Controles de zoom: 25 %, 50 %, 75 % y 100 %.
-- Control de ajuste automático al espacio disponible.
-- Modo de visualización limpia y pantalla completa.
-- Funcionar en orientación vertical y horizontal.
+---
 
-### 5.2 Orientación del teléfono
+## 4. Requisitos funcionales detallados
 
-- Detectar o adaptarse a la orientación disponible.
-- En landscape, priorizar el espacio de la vista previa.
-- Permitir solicitar orientación horizontal cuando el navegador y el dispositivo lo soporten.
-- No depender exclusivamente de la Screen Orientation API; ofrecer una alternativa manual.
-- Usar Fullscreen API cuando esté disponible y explicar sus restricciones.
+### 4.1 Distribución responsive y simulador desktop (vigente)
+- **Móvil vertical (`< 1024 px`, `portrait`):** **vista previa en la parte superior y chat debajo, ambos visibles simultáneamente**. **No** se introducen pestañas para alternar entre Chat y Vista previa.
+- **Móvil horizontal (`< 1024 px`, `landscape`) y escritorio (`>= 1024 px`):** panel de chat lateral y vista previa a la derecha con divisor redimensionable; en escritorio la comparación **A/B** puede mostrarse dividida lado a lado, mientras en `< 1024 px` las variantes A/B alternan mediante pestañas dentro de la vista previa.
+- **Presets y controles:** anchos CSS reales `1280`, `1366`, `1440` y `1920 px`; zoom `25 %`, `50 %`, `75 %`, `100 %` y `Fit`; 7 controles de scroll (`arriba`, `abajo`, `arrastre`, `inicio`, `final`, `reinicio`, `porcentaje`); modo limpio y pantalla completa con salida accesible.
+- **Orientación:** adaptación automática a `portrait` / `landscape` sin depender exclusivamente de Screen Orientation API.
 
-### 5.3 Importación y carga de proyectos
+### 4.2 Creación y planificación guiada (Fases 2, 3 y 4)
+- **Inicio en blanco:** al crear un proyecto nuevo, la vista previa debe iniciar **completamente en blanco** (sin rellenar con contenido de demostración ni generar código unilateralmente).
+- **Descubrimiento conversacional (Fase 3):** el agente recopila mediante conversación objetivos del sitio, público, propuesta de valor, secciones, tono, referencias y necesidades técnicas (enfocado inicialmente en **landing pages**).
+- **Sitemap (Fase 4):** generación estructurada de páginas, secciones y jerarquía de contenidos. Exige **aprobación independiente del usuario** antes de pasar a wireframe o implementación.
+- **Wireframes opcionales (Fase 4):** generación opcional de estructura visual de bloques, jerarquía y flujos sin estilo definitivo. Exige **aprobación independiente del usuario** antes de generar código final.
+- **Control total:** el usuario puede editar, rechazar, regenerar o saltar directamente al código manteniendo siempre la decisión final.
 
-- Introducir una URL para visualizar un sitio externo.
-- Importar un archivo HTML.
-- Contemplar la importación de ZIP con HTML, CSS, JavaScript y recursos locales.
-- Mostrar proyectos en un iframe o entorno aislado.
-- Informar errores de carga y limitaciones de seguridad.
+### 4.3 Agente multimodal y generación visual (Fases 5 y 6)
+- **Entradas multimodales (progresivas):**
+  - *Implementado actualmente:* texto e imágenes de referencia (`PNG`, `JPEG`, `WEBP`, `GIF`, hasta 3 por mensaje).
+  - *Planificado (Fase 5):* archivos estructurados/documentos, audio, vídeo y análisis guiado de referencias visuales (composición, paleta, tipografía y layout), sujeto a límites de tamaño, formato y tokens.
+- **Generación y edición visual con Nano Banana (Fase 6):**
+  - Integración mediante **Gemini** con **Nano Banana** para generar **fotografías**, **ilustraciones**, **logotipos**, **piezas de identidad visual** y realizar **edición de imágenes**.
+  - Todo activo generado requiere **revisión y aprobación del usuario** antes de incorporarse al proyecto y se almacena deduplicado por SHA-256 en IndexedDB y/o Supabase Storage.
+  - Identificador exacto del modelo y disponibilidad/cuota en la API quedan sujetos a validación al iniciar la Fase 6.
 
-**Limitaciones conocidas:** algunos sitios bloquean la visualización en iframe mediante políticas como `X-Frame-Options` o CSP. CORS, recursos externos y restricciones del navegador pueden impedir determinadas cargas. No se debe prometer compatibilidad universal.
+### 4.4 Tecnologías web y edición controlada (actual + Fase 7)
+- **Actual:** proyectos estáticos **HTML, CSS y JavaScript**, más visualización de **URLs externas** en solo lectura.
+- **Evolución progresiva (Fase 7):** soporte incremental para **TypeScript**, **React**, **Next.js** y otros frameworks compatibles manteniendo inicialmente el enfoque principal en **landing pages**.
+- **Edición mediante Unified Diff:** todo cambio de código propuesto por el agente se presenta en formato **Unified Diff** para revisión previa, pasa por el **detector destructivo** (eliminación de archivos/componentes/funciones importantes, `> 30 %` de líneas o cambios de configuración/seguridad) y se valida sobre copia temporal antes de persistir.
+- **Variantes A/B:** edición independiente de **Diseño A**, **Diseño B** o **ambas** (con confirmación explícita para ambas) y hasta **20 checkpoints** por variante.
 
-### 5.4 Agente de diseño IA por chat
+### 4.5 Persistencia híbrida y uso personal (actual + Fase 8)
+- **Actual:** almacenamiento local en **IndexedDB** (`50 MB` máx. por proyecto, aviso a `40 MB`, `Blob`s deduplicados por **SHA-256**, máx. `20 checkpoints` por versión).
+- **Arquitectura híbrida futura (Fase 8):**
+  - **IndexedDB:** caché rápida, trabajo offline y checkpoints locales inmediatos.
+  - **Supabase PostgreSQL:** persistencia en la nube de proyectos, versiones, sitemaps, wireframes, historial conversacional y metadatos de sincronización.
+  - **Supabase Storage:** almacenamiento en la nube de activos binarios, imágenes generadas y archivos de proyecto.
+  - **Backend Node.js:** intermediario obligatorio para operaciones sensibles, validación de permisos y sincronización controlada.
+- **Modelo de acceso:** orientado inicialmente a **uso personal**, sin registro público abierto obligatorio.
 
-- Incluir un panel de chat con un agente especializado en diseño web.
-- Crear páginas desde cero a partir de instrucciones en lenguaje natural.
-- Permitir modificaciones iterativas, por ejemplo:
-  - «Haz el hero más cinematográfico».
-  - «Cambia el color del CTA a rojo».
-  - «Añade una sección de testimonios».
-  - «Reduce el espacio entre estas secciones».
-- El agente debe editar el código del proyecto, no limitarse a generar imágenes o mockups estáticos.
-- Mostrar el resultado actualizado en la vista previa.
-- Informar cuando una instrucción no pueda ejecutarse o requiera aclaración.
+### 4.6 Gestión de archivos locales y GitHub (Fase 9)
+- **Carpetas locales:** crear proyectos como carpetas locales, abrir proyectos existentes, leer/modificar archivos y guardar cambios localmente.
+  - *Compatibilidad móvil:* debido a que la **File System Access API** no está disponible de forma uniforme en navegadores móviles (especialmente Android Chrome / WebViews e iOS Safari), en móviles se contemplan alternativas explícitas (selector de archivos/carpetas soportado por el navegador, importación/exportación ZIP, espacio de trabajo en IndexedDB y sincronización asistida mediante backend Node.js / GitHub / Supabase).
+- **GitHub:**
+  - Conectar repositorios existentes y crear repositorios nuevos.
+  - Realizar `commits` y `push`, y consultar historial de cambios.
+  - **Sincronización bidireccional** entre carpeta local y repositorio GitHub.
+  - **Detección de conflictos**, **comparación visual/diff de cambios antes de sincronizar** y **confirmación explícita antes de sobrescribir archivos**.
 
-### 5.5 Código y vista previa en vivo
+### 4.7 Dependencias e integraciones externas (Fase 10)
+- **Dependencias:** el agente podrá **detectar, recomendar, instalar y configurar dependencias** (paquetes npm u equivalentes) **siempre previa aprobación explícita del usuario**, mostrando propósito, versión y archivos afectados antes de modificar `package.json` o ejecutar instalaciones.
+- **Integraciones externas:** soporte guiado para **SEO**, **correo electrónico**, **redes sociales**, **CRM** y **APIs externas**. El agente puede analizar necesidades y **recomendar soluciones**, pero **requiere aprobación explícita del usuario** antes de generar configuraciones, modificar archivos o activar credenciales.
 
-- Los diseños se construyen con código real, no con capturas estáticas.
-- La vista previa debe actualizarse después de aplicar cambios.
-- Separar el código de la aplicación principal del código ejecutado en la vista previa.
-- Aislar el proyecto visualizado para reducir riesgos de seguridad.
-- Evitar que una modificación de diseño elimine funcionalidades existentes.
-- Mantener una estructura de código clara y editable.
+---
 
-### 5.6 Variantes y comparación A/B
+## 5. Alcance, limitaciones y criterios de aceptación
 
-- Disponer de dos variantes independientes: **Diseño A** y **Diseño B**.
-- Cada variante mantiene su propio código y estado.
-- Crear una segunda variante a partir de una copia del diseño original o de una propuesta del agente.
-- Permitir cambiar entre A y B.
-- Permitir visualizar ambas variantes simultáneamente cuando el espacio disponible lo permita.
-- Mantener la comparación sin sobrescribir el código de la otra variante.
-- Permitir indicar al agente cuál variante debe editar: A, B o ambas.
-- Identificar claramente qué variante está activa.
+### Alcance actual (Versión B consolidada)
+- Simulador desktop (`1280`–`1920 px`), móvil vertical simultáneo (vista previa arriba, chat debajo, sin pestañas Chat/Preview), comparación A/B, HTML/CSS/JS estático, URLs externas en solo lectura, exportación ZIP, IndexedDB SHA-256 (`50 MB` / `20 checkpoints`), `iframe` con `sandbox="allow-scripts"`, `postMessage` cerrado y backend Express + Gemini con Unified Diff, detector destructivo, imágenes de referencia y búsqueda web.
 
-### 5.7 Preservación de funcionalidades
+### Limitaciones conocidas
+- URLs externas pueden bloquearse por `X-Frame-Options`, `Content-Security-Policy` o CORS del sitio remoto.
+- En navegadores móviles, el acceso directo a carpetas del sistema de archivos mediante File System Access API es limitado o inexistente.
+- Los modelos Gemini configurados en el código (`gemini-4-hydrogen`, `gemini-3.1-flash-lite`, `gemini-3.6-flash`) y el futuro conector **Nano Banana** dependen de cuotas, permisos de clave API y disponibilidad del proveedor.
 
-- El agente debe modificar únicamente lo necesario para cumplir la instrucción.
-- Antes de cambios grandes, contemplar la creación de un punto de restauración.
-- No eliminar botones, enlaces, formularios, navegación o lógica existente sin autorización explícita.
-- Si un cambio puede afectar una funcionalidad, advertirlo o pedir confirmación.
-- Mantener historial de cambios o posibilidad de deshacer como capacidad recomendada.
+### Criterios de aceptación generales (MVP actual + evolución)
+- [ ] En móvil vertical (`< 1024 px`), vista previa arriba y chat debajo visibles simultáneamente sin pestañas para alternar entre ambos.
+- [ ] Al crear un proyecto nuevo (Fase 2+), la vista previa comienza completamente en blanco.
+- [ ] El Sitemap y los Wireframes opcionales (Fase 4) cuentan con compuertas de aprobación independientes antes de pasar a código.
+- [ ] Toda operación sensible (cambios destructivos, edición A+B, generación/inserción visual, instalación de dependencias, integraciones externas, sobrescritura en sincronización local/GitHub) exige confirmación humana previa.
+- [ ] Ninguna API key, secreto de Supabase, token de GitHub o credencial externa se expone en el cliente.
 
-## 6. Experiencia e interfaz
+---
 
-### Dirección visual
+## 6. Decisiones que continúan pendientes
 
-- Estética tecnológica minimalista.
-- Fondo principal: `#080808`.
-- Superficies secundarias: `#151515`.
-- Color de acento: `#FF3B3B`.
-- Tipografía moderna similar a Inter.
-- Controles compactos y jerarquía visual clara.
-- La vista previa debe ocupar el mayor espacio posible.
-
-### Adaptación a móvil
-
-- Interfaz optimizada para Android.
-- Panel de chat plegable o accesible mediante una pestaña/botón.
-- Controles compactos en landscape.
-- En vertical, priorizar navegación y chat; en horizontal, priorizar preview.
-- Evitar controles demasiado pequeños para interacción táctil.
-
-## 7. Flujo principal de usuario
-
-1. Abrir Desktop Preview Studio en el teléfono.
-2. Crear un proyecto nuevo o importar uno existente.
-3. Seleccionar el ancho del viewport desktop.
-4. Abrir el agente de diseño.
-5. Enviar una instrucción en el chat.
-6. Revisar el código actualizado y la vista previa.
-7. Crear una variante B cuando se desee explorar otra dirección.
-8. Cambiar entre A y B o compararlas simultáneamente.
-9. Continuar iterando y conservar las variantes.
-
-## 8. Requisitos técnicos iniciales
-
-- Aplicación web.
-- HTML, CSS y JavaScript; se puede utilizar un framework si el entorno de generación lo requiere.
-- Arquitectura modular y mantenible.
-- Vista previa aislada mediante iframe o sandbox apropiado.
-- Integración de IA mediante un backend o servicio seguro.
-- No exponer claves API privadas en el frontend.
-- Guardado de proyectos y variantes; definir mecanismo de persistencia en la implementación.
-- Manejo de errores, estados de carga y fallos del agente.
-- Compatibilidad prioritaria con navegadores Android modernos.
-
-## 9. Seguridad y privacidad
-
-- Ejecutar código de usuario en un contexto aislado.
-- No permitir que el código de la preview acceda sin control a la aplicación principal.
-- Gestionar las claves de IA fuera del cliente.
-- Informar al usuario qué contenido se envía al proveedor de IA.
-- Evitar ejecutar archivos o scripts importados sin aislamiento.
-- Tratar URLs y archivos externos como contenido potencialmente no confiable.
-
-## 10. Alcance del MVP
-
-### Incluido
-
-- Simulador de viewport desktop.
-- Selección de ancho y zoom.
-- Adaptación a orientación vertical/horizontal.
-- Vista previa de URL y proyecto HTML.
-- Chat de agente de diseño.
-- Creación y edición de diseños mediante código.
-- Actualización de preview después de cambios.
-- Dos variantes independientes A/B.
-- Cambio entre variantes y comparación básica.
-- Interfaz dark minimalista adaptada a móvil.
-
-### Fuera del alcance inicial
-
-- Editor visual drag-and-drop completo.
-- Colaboración multiusuario en tiempo real.
-- Publicación y hosting de sitios.
-- Compatibilidad garantizada con cualquier URL externa.
-- Editor de código avanzado equivalente a VS Code.
-- Gestión completa de repositorios Git.
-- Comparación visual pixel-perfect automatizada.
-
-## 11. Criterios de aceptación
-
-- [ ] El usuario puede abrir la aplicación desde Android.
-- [ ] Puede seleccionar un viewport de 1440 px y visualizarlo en el teléfono.
-- [ ] El ancho interno de la página sigue siendo 1440 px aunque la preview se escale.
-- [ ] Puede girar el teléfono y usar la interfaz en landscape.
-- [ ] Puede cargar un HTML y verlo en el simulador.
-- [ ] Puede enviar una instrucción al agente y recibir una modificación de código.
-- [ ] Los cambios se reflejan en la vista previa.
-- [ ] Puede crear una variante B sin sobrescribir A.
-- [ ] Puede alternar entre A y B y compararlas.
-- [ ] Las modificaciones del agente no eliminan funcionalidades existentes de forma silenciosa.
-- [ ] Los errores de URL, importación o IA se muestran claramente.
-- [ ] La aplicación no expone claves privadas de IA en el frontend.
-
-## 12. Riesgos y decisiones pendientes
-
-- Definir proveedor y modelo de IA.
-- Definir cómo se almacenan proyectos, código e historial.
-- Determinar formato de proyecto soportado inicialmente.
-- Resolver la importación ZIP y la gestión de recursos locales.
-- Definir estrategia de ejecución segura de HTML/CSS/JS.
-- Determinar cómo se aplican cambios de IA al código sin romper componentes.
-- Definir si A/B se compara en split-screen, pestañas o ambas opciones.
-- Evaluar límites de memoria y rendimiento en teléfonos Android.
-
-## 13. Visión del producto
-
-Desktop Preview Studio busca convertir un teléfono Android en un entorno práctico de diseño y desarrollo web asistido por IA: crear, editar, probar y comparar páginas de escritorio sin necesitar una laptop.
+1. **Identificadores y disponibilidad real de Nano Banana y capacidades multimodales de audio/vídeo** al iniciar Fases 5 y 6 (sin asumir nombres públicos o cuotas estables por adelantado).
+2. **Estrategia definitiva de compilación/preview para React y Next.js (Fase 7):** ejecución controlada en servidor/sandbox frente a empaquetado cliente para mantener el aislamiento del `iframe`.
+3. **Mecanismo de autenticación personal en Fase 8:** sesión privada única (p. ej. acceso restringido por usuario autorizado en Supabase Auth / backend) sin abrir registro público.
+4. **Flujo UX móvil para carpetas locales cuando File System Access API no exista (Fase 9):** prioridad entre puente local Node.js, repositorio GitHub como fuente intermedia o paquetes ZIP incrementales.
+5. **Lista blanca ampliada de dominios CSS autorizados y diálogo de permiso para scripts externos** en proyectos estáticos actuales.
+6. **Diseño optimizado del visor Unified Diff en pantallas móviles estrechas (`portrait`)** durante Fase 1.

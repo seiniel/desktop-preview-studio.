@@ -1,75 +1,70 @@
 # Desktop Preview Studio
 
-Herramienta web optimizada para dispositivos móviles Android que permite crear, editar e inspeccionar diseños web con dimensiones reales de escritorio (`1280`, `1366`, `1440` y `1920 px`), comparar variantes independientes (**A/B**) e iterar sobre código real mediante un **AI Design Agent**.
+Aplicación web **mobile-first** en español (`lang="es"`), optimizada para Android y conforme a **WCAG 2.2 AA**, orientada a crear, editar e inspeccionar proyectos web —enfocados inicialmente en **landing pages**— con dimensiones reales de escritorio (`1280`, `1366`, `1440` y `1920 px`) desde un teléfono móvil o computadora.
 
-> **Estado del repositorio:** Base documental, arquitectura y configuración inicial preparadas. La implementación funcional de la aplicación aún no ha comenzado (pendiente de cierre de decisiones técnicas).
-
----
-
-## Capacidades previstas (según `docs/PRD.md`)
-
-- **Simulador de escritorio real:** renderizado a ancho CSS fijo (`1280`, `1366`, `1440`, `1920 px`) con escalado visual independiente, zoom (`25 %`, `50 %`, `75 %`, `100 %`, `Fit`), scroll horizontal/vertical, modo limpio y fullscreen.
-- **Adaptación móvil Android:** usabilidad en orientación `portrait` y `landscape`, con alternativa manual cuando Screen Orientation API o Fullscreen API no estén disponibles.
-- **Importación y carga de proyectos:** vista previa de URL externa (sujeta a políticas `X-Frame-Options`/CSP/CORS del sitio), archivo HTML y soporte contemplado para paquetes ZIP con recursos locales.
-- **Vista previa en vivo aislada:** ejecución dentro de `iframe` con `sandbox` separado del estado principal de Studio.
-- **Agente de diseño IA por chat:** edición iterativa sobre código real mediante cambios estructurados, preservando funcionalidades existentes.
-- **Comparación A/B:** dos variantes independientes (`A` y `B`) con código y estado propios, alternancia o comparación simultánea cuando el espacio lo permita.
+> **Estado actual del proyecto:** La **Versión B** (`/version-b.html`) y el backend inicial (`server.ts` y `server/`) ya se encuentran operativos en fase de **consolidación (Fase 1)** con simulador desktop, layout simultáneo, IndexedDB (SHA-256), comparación A/B, Unified Diff, imágenes de referencia y búsqueda web. Las capacidades ampliadas de planificación en blanco, Sitemap/Wireframe, multimodalidad completa, Nano Banana, nuevos frameworks, Supabase, GitHub e integraciones externas corresponden a las **Fases 2 a 10** de [`docs/ROADMAP.md`](./docs/ROADMAP.md).
 
 ---
 
-## Stack base configurado
+## Qué existe hoy en la aplicación (Versión B y `server/`)
 
-- **Frontend base:** React 19 + TypeScript (`strict`) + Vite 6 + Tailwind CSS v4
-- **Servidor de desarrollo:** Vite en `0.0.0.0:3000`
-- **Backend / Proveedor IA / Persistencia:** *pendiente de aprobación* (ver `docs/ARCHITECTURE.md` y `docs/ROADMAP.md`)
+- **Distribución mobile-first sin ocultamiento en móvil vertical:** en móvil vertical (`< 1024 px`, `portrait`), la **vista previa permanece arriba y el chat debajo, ambos visibles simultáneamente** (sin pestañas para alternar entre Chat y Preview). En móvil horizontal y escritorio (`>= 1024 px`), el chat y la vista previa se muestran lado a lado con divisor ajustable.
+- **Simulador de escritorio aislado:** anchos CSS reales (`1280`, `1366`, `1440`, `1920 px`), escala automática `Fit`, zoom (`25 %`, `50 %`, `75 %`, `100 %`), 7 controles de scroll (`arriba`, `abajo`, `arrastre`, `inicio`, `final`, `reinicio`, `porcentaje`), modo limpio, pantalla completa con salida accesible, `iframe` con `sandbox="allow-scripts"` y protocolo **`postMessage` cerrado**.
+- **Proyectos estáticos y URLs externas:** importación y edición de proyectos **HTML, CSS y JavaScript**, exportación **ZIP**, política de recursos externos (locales prioritarios, imágenes/fuentes HTTPS, CSS en lista blanca y JS externo bloqueado salvo autorización) y visualización de URLs externas en modo solo lectura.
+- **Persistencia local deduplicada:** **IndexedDB** hasta **50 MB** por proyecto (aviso a **40 MB**), deduplicación por **SHA-256** con referencias compartidas a `Blob`s y hasta **20 checkpoints** independientes por variante (**Diseño A** y **Diseño B**).
+- **Agente IA y Unified Diff:** backend **Node.js + Express + TypeScript** (`GEMINI_API_KEY` exclusiva en servidor, *rate limits*, topes de tokens y cuota diaria `500.000` con aviso `80 %` y bloqueo `100 %`), modelos configurados actualmente en servidor (`gemini-4-hydrogen` principal, `gemini-3.1-flash-lite` primer respaldo y `gemini-3.6-flash` segundo respaldo, sujetos a validación/cuota del entorno), adjuntos de imágenes de referencia, búsqueda web opcional, revisión previa de **Unified Diff**, validación en copia temporal y detector de modificaciones destructivas.
 
 ---
 
-## Instalación y comandos disponibles
+## Evolución planificada (Fases 2 a 10)
+
+- **Creación desde cero y planificación guiada:** inicio con vista previa completamente en blanco, entrevista conversacional, **Sitemap** con aprobación independiente y **Wireframe** opcional con aprobación independiente.
+- **Agente multimodal y generación visual:** soporte ampliado para texto, imágenes, archivos, audio y vídeo, e integración con **Nano Banana mediante Gemini** para fotografías, ilustraciones, logotipos, identidad visual y edición de imágenes *(pendiente de validación de modelo y cuota)*.
+- **Nuevas tecnologías y frameworks:** soporte progresivo para **TypeScript, React, Next.js y frameworks compatibles**, manteniendo inicialmente el enfoque en landing pages.
+- **Persistencia híbrida y gestión local/GitHub:** sincronización **IndexedDB + Supabase PostgreSQL + Supabase Storage + backend Node.js** (uso personal inicial sin registro público), gestión de carpetas locales (con alternativas en navegadores móviles ante limitaciones de File System Access API) e integración bidireccional con **GitHub** con detección de conflictos y confirmación antes de sobrescribir.
+- **Dependencias e integraciones externas:** recomendación, instalación y configuración de dependencias e integraciones (**SEO, correo electrónico, RRSS, CRM, APIs externas**) siempre bajo aprobación humana explícita.
+
+---
+
+## Stack actual
+
+- **Frontend:** React 19 + TypeScript (`strict`) + Vite 6 + Tailwind CSS v4 + `@fontsource/inter` + `fflate`
+- **Backend:** Node.js + Express 5 + TypeScript (`tsx` en desarrollo)
+- **IA configurada actualmente:** `@google/genai` (`gemini-4-hydrogen` / `gemini-3.1-flash-lite` / `gemini-3.6-flash`, configurables vía entorno)
+- **Persistencia actual:** IndexedDB local con deduplicación SHA-256 (`Supabase` planificado en Fase 8)
+
+---
+
+## Instalación y comandos del entorno
 
 ### Requisitos previos
 
 - Node.js 22+
 - npm
 
-### Instalación
+### Comandos
 
 ```bash
 npm install
+npm run dev      # Servidor Express + Vite en http://0.0.0.0:3000
+npm run lint     # Verificación TypeScript (tsc --noEmit)
+npm run build    # Compilación de producción en dist/
+npm start        # Ejecución de producción con node server.ts
 ```
 
-### Scripts
-
-| Comando | Descripción |
-| :--- | :--- |
-| `npm run dev` | Inicia el servidor de desarrollo en `http://0.0.0.0:3000` |
-| `npm run build` | Genera el bundle de producción en `dist/` |
-| `npm run lint` | Ejecuta verificación de tipos TypeScript (`tsc --noEmit`) |
-| `npm run preview` | Sirve la compilación de producción en `0.0.0.0:3000` |
-
-### Variables de entorno
-
-Copia `.env.example` a `.env` cuando se definan las integraciones de backend/IA. Nunca subas archivos `.env` con credenciales al repositorio.
+*(Configura `GEMINI_API_KEY` únicamente en el entorno del servidor; nunca la expongas en el frontend ni uses variables `VITE_*` para secretos).*
 
 ---
 
-## Documentación del proyecto
+## Documentación del proyecto (fuentes de verdad)
 
-| Documento | Propósito |
+| Documento | Alcance |
 | :--- | :--- |
-| [`AGENTS.md`](./AGENTS.md) | Instrucciones operativas y reglas para agentes de IA |
-| [`docs/PRD.md`](./docs/PRD.md) | Requisitos funcionales, alcance MVP y criterios de aceptación |
-| [`docs/DESIGN_SYSTEM.md`](./docs/DESIGN_SYSTEM.md) | Sistema visual dark minimalista, tokens, componentes y adaptación móvil |
-| [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) | Estructura de módulos, modelo de datos, aislamiento y flujos técnicos |
-| [`docs/AI_AGENT.md`](./docs/AI_AGENT.md) | Reglas y flujo de trabajo del AI Design Agent |
-| [`docs/ROADMAP.md`](./docs/ROADMAP.md) | Fases de desarrollo y decisiones previas por aprobar |
-| [`docs/SECURITY.md`](./docs/SECURITY.md) | Criterios de seguridad, aislamiento de preview y manejo de claves |
-| [`docs/CONTRIBUTING.md`](./docs/CONTRIBUTING.md) | Convenciones de código, carpetas, Git y verificación |
-
----
-
-## Flujo recomendado de construcción
-
-1. Revisar los documentos en `docs/` y aprobar las decisiones técnicas pendientes.
-2. Implementar por etapas según `docs/ROADMAP.md` (interfaz base, preview desktop, importación, versiones A/B y agente IA).
-3. Validar cada etapa en Android en orientación `portrait` y `landscape`.
+| [`AGENTS.md`](./AGENTS.md) | Instrucciones y resumen operativo para agentes de IA |
+| [`docs/PRD.md`](./docs/PRD.md) | Requisitos funcionales, estado actual vs. futuro y criterios de aceptación |
+| [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) | Módulos actuales, arquitectura híbrida, modelos IA verificados y compatibilidad móvil |
+| [`docs/AI_AGENT.md`](./docs/AI_AGENT.md) | Flujo de planificación, Sitemap/Wireframe, multimodalidad, Nano Banana y Unified Diff |
+| [`docs/SECURITY.md`](./docs/SECURITY.md) | Aislamiento, API keys, autenticación personal, permisos locales, GitHub y conflictos |
+| [`docs/ROADMAP.md`](./docs/ROADMAP.md) | Hoja de ruta priorizada en 10 fases |
+| [`docs/DESIGN_SYSTEM.md`](./docs/DESIGN_SYSTEM.md) | Sistema visual, tokens oscuros, `Inter` local y WCAG 2.2 AA *(referencia de diseño base)* |
+| [`docs/CONTRIBUTING.md`](./docs/CONTRIBUTING.md) | Convenciones de código, capas, rendimiento y Git *(referencia de desarrollo)* |

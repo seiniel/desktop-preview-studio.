@@ -1,5 +1,8 @@
 {
-  "name": "desktop-preview-studio",
-  "description": "Minimal web entry point for the imported seiniel/desktop-preview-studio. repository.",
-  "requestFramePermissions": []
+  "name": "Desktop Preview Studio",
+  "description": "Herramienta web mobile-first para visualizar y diseñar proyectos web en dimensiones reales de escritorio desde dispositivos móviles.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

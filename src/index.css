@@ -1,1 +1,65 @@
 @import "tailwindcss";
+
+@theme {
+  --color-canvas: #080808;
+  --color-surface: #151515;
+  --color-surface-elevated: #202020;
+  --color-border-subtle: #2A2A2A;
+  --color-text-primary: #F5F5F5;
+  --color-text-secondary: #A1A1AA;
+  --color-accent: #FF3B3B;
+  --color-success: #22C55E;
+  --color-warning: #F59E0B;
+  --color-error: #EF4444;
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: #080808;
+    color: #F5F5F5;
+    font-family: var(--font-sans);
+  }
+
+  *:focus-visible {
+    outline: 2px solid #FF3B3B;
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #2A2A2A #080808;
+}
+
+.studio-scrollbar::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.studio-scrollbar::-webkit-scrollbar-track {
+  background: #080808;
+}
+
+.studio-scrollbar::-webkit-scrollbar-thumb {
+  background-color: #2A2A2A;
+  border-radius: 9999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

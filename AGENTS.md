@@ -1,47 +1,39 @@
 # AGENTS.md — Instrucciones para Agentes de IA en Desktop Preview Studio
 
-Este archivo define las reglas operativas para cualquier agente de IA que trabaje sobre este repositorio (arquitectura, código, documentación o pruebas) y alinea el desarrollo con la especificación del **AI Design Agent** del producto.
+Este archivo es el punto de entrada operativo para cualquier agente de IA que trabaje en este repositorio. Para evitar duplicidades, cada especificación detallada reside en una única fuente de verdad dentro de `docs/`.
 
-## 1. Principios fundamentales
+---
 
-1. **No inventes requisitos.** Consulta `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DESIGN_SYSTEM.md` y `docs/AI_AGENT.md` antes de proponer o implementar cambios.
-2. **No elimines funcionalidades previstas.** Mantén siempre el soporte para simulación real de viewport desktop, importación, vista previa aislada, comparación A/B y preservación de funcionalidades.
-3. **Prioriza TypeScript estricto, código limpio, accesibilidad y rendimiento móvil (Android).**
-4. **Arquitectura sencilla y modular.** Separa UI, estado del proyecto, renderizado aislado de preview y comunicación con IA.
-5. **Solicita aprobación antes de decisiones arquitectónicas importantes** (proveedor/modelo IA, backend, persistencia, permisos de sandbox, importación ZIP o cambios destructivos).
+## 1. Fuentes de verdad del proyecto
 
-## 2. Convenciones de código y estructura
+| Tema | Fuente única de verdad |
+| :--- | :--- |
+| Requisitos funcionales, alcance actual vs. futuro y criterios de aceptación | [`docs/PRD.md`](./docs/PRD.md) |
+| Arquitectura técnica actual e híbrida (IndexedDB/Supabase/GitHub), modelos verificados y compatibilidad móvil | [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) |
+| Reglas operativas, planificación (Sitemap/Wireframe), multimodalidad, Nano Banana y Unified Diff | [`docs/AI_AGENT.md`](./docs/AI_AGENT.md) |
+| Seguridad (`sandbox="allow-scripts"`, `postMessage`, API keys, permisos locales, GitHub y conflictos) | [`docs/SECURITY.md`](./docs/SECURITY.md) |
+| Hoja de ruta priorizada en 10 fases y estado del proyecto | [`docs/ROADMAP.md`](./docs/ROADMAP.md) |
+| Sistema visual, tokens oscuros, `Inter` local, layout simultáneo y WCAG 2.2 AA | [`docs/DESIGN_SYSTEM.md`](./docs/DESIGN_SYSTEM.md) |
+| Convenciones de código, capas y flujo Git | [`docs/CONTRIBUTING.md`](./docs/CONTRIBUTING.md) |
 
-- **Lenguaje:** TypeScript (`strict: true`, sin `any` implícitos ni aserciones inseguras).
-- **UI:** React funcional con hooks + Tailwind CSS (`@import "tailwindcss";` en `src/index.css`). Evita estilos en línea salvo donde sea estrictamente necesario (por ejemplo, escalado dinámico calculado del contenedor del viewport desktop).
-- **Organización de carpetas:**
-  - `src/app/`: punto de entrada, layout principal y gestión de orientación (`portrait` / `landscape`).
-  - `src/components/`: componentes de interfaz reutilizables y contenedores visuales de Studio.
-  - `src/features/preview/`: lógica de viewport presets (`1280`, `1366`, `1440`, `1920`), zoom (`25`, `50`, `75`, `100`, `fit`), scroll y fullscreen.
-  - `src/features/projects/`: modelo de proyecto, importación HTML/ZIP/URL y persistencia.
-  - `src/features/versions/`: gestión independiente de variantes A/B, duplicación, cambio y comparación.
-  - `src/features/ai/`: cliente del agente, construcción de prompts, aplicación estructurada de patches/diffs y resumen de cambios.
-  - `src/services/`: adaptadores de almacenamiento, lectura/importación de archivos y comunicación con el backend/proxy de IA.
-  - `src/types/`: tipos compartidos del dominio (`StudioProject`, `DesignVersion`, `ProjectFile`, etc.).
-  - `src/utils/`: utilidades puras y helpers sin efectos secundarios.
+---
 
-## 3. Reglas obligatorias de seguridad y aislamiento
+## 2. Resumen de decisiones aprobadas
 
-- **Nunca expongas claves API privadas, tokens ni credenciales en el frontend.** Toda llamada a proveedores de IA debe pasar por un backend o proxy seguro.
-- **Aislamiento estricto de la preview:** el código HTML/CSS/JS importado o generado por IA debe ejecutarse dentro de un `iframe` con `sandbox` de privilegios mínimos, separado del estado y origen de Studio.
-- **Trata URLs, HTML y archivos ZIP externos como entrada no confiable.** Valida rutas, tamaños y tipos antes de procesarlos.
-- **Informa claramente al usuario** qué contenido se envía al proveedor de IA y qué restricciones aplican (por ejemplo, sitios bloqueados por `X-Frame-Options`, CSP o CORS).
+- **Estado real actual (Versión B y `server/`):** ya operan la interfaz en `/version-b.html`, simulador desktop (`1280`–`1920 px`), protocolo `postMessage` cerrado, `iframe` con `sandbox="allow-scripts"`, IndexedDB (límite `50 MB`, aviso `40 MB`, deduplicación SHA-256/`Blob`, `20 checkpoints` por versión), variantes A/B, exportación ZIP, búsqueda web, imágenes de referencia y backend Express (`Node.js + Express + TypeScript`) con Unified Diff y detector destructivo. El cascarón inicial en `src/app/` / `src/components/` no debe modificarse sin indicación explícita.
+- **Producto y distribución mobile-first:** interfaz en español (`lang="es"`), **WCAG 2.2 AA**, fuente `Inter` local y `#FF3B3B` únicamente como acento. **En móvil vertical (`< 1024 px`, `portrait`), la vista previa se mantiene en la parte superior y el chat debajo, ambos visibles simultáneamente; no introducir pestañas para alternar entre Chat y Vista previa.** En `< 1024 px`, las variantes A/B usan pestañas dentro de la vista previa; desde `1024 px`, el chat y la vista previa son simultáneos en horizontal con comparación dividida A/B opcional.
+- **Modelos de IA verificados:** en el código actual (`server/config.ts` y `.env.example`) están verificados en orden de respaldo los identificadores configurados **`gemini-4-hydrogen`** (`GEMINI_PRIMARY_MODEL`), **`gemini-3.1-flash-lite`** (`GEMINI_FALLBACK_MODEL_1`) y **`gemini-3.6-flash`** (`GEMINI_FALLBACK_MODEL_2`, también usado como respaldo automático si esa variable queda vacía o duplica los anteriores), configurables vía entorno. **No asumir que dichos identificadores son públicos ni estables**; dependen de acceso y cuota del despliegue. **Nano Banana** queda **pendiente de validación** hasta la Fase 6.
+- **Creación y planificación futura (Fases 2–4):** al crear proyecto nuevo (Fase 2+), vista previa inicialmente **en blanco**, descubrimiento conversacional, **Sitemap** con **aprobación independiente** y **Wireframes opcionales** con **aprobación independiente**. El usuario conserva siempre la decisión final.
+- **Multimodalidad, Nano Banana y frameworks (Fases 5–7):** soporte progresivo para texto, imágenes, archivos, audio, vídeo y referencias visuales; generación/edición visual con **Nano Banana** vía Gemini; evolución progresiva desde HTML/CSS/JS hacia **TypeScript, React, Next.js y compatibles**, manteniendo inicialmente el enfoque en **landing pages**.
+- **Persistencia híbrida, archivos locales, GitHub e integraciones (Fases 8–10):** evolución hacia **IndexedDB + Supabase PostgreSQL + Supabase Storage + backend Node.js** (uso personal sin registro público obligatorio), gestión de carpetas locales (documentando limitaciones de **File System Access API** en móviles y sus alternativas), integración bidireccional con **GitHub** (detección de conflictos, comparación previa y confirmación antes de sobrescribir), y gestión de **dependencias** e **integraciones** (SEO, correo, RRSS, CRM, APIs) siempre previa aprobación humana.
+- **Seguridad e integridad:** secretos exclusivos en backend, protección de credenciales GitHub/Supabase, validación de dependencias, revisión previa de Unified Diff, confirmación obligatoria ante modificaciones destructivas (`> 30 %`, eliminaciones, configuración/seguridad) o edición **A+B**, y prevención de pérdida de datos mediante checkpoints previos.
 
-## 4. Reglas del flujo de edición asistida por IA (resumen de `docs/AI_AGENT.md`)
+---
 
-- **Preserva la funcionalidad existente:** no elimines botones, enlaces, formularios, validaciones, navegación ni lógica JS sin autorización explícita.
-- **Edita lo mínimo necesario:** aplica cambios localizados (patches/diffs o archivos específicos) en lugar de regenerar el proyecto completo.
-- **Aislamiento A/B:** modifica únicamente la variante indicada (`A` o `B`, o la activa informándolo). Nunca modifiques ambas simultáneamente sin petición explícita.
-- **Confirmación previa:** antes de cambios destructivos (eliminar secciones, reemplazar páginas completas o alterar lógica crítica), explica el riesgo y pide confirmación.
-- **Verificación honesta:** no afirmes que algo fue probado si no se ejecutó una comprobación real.
+## 3. Reglas obligatorias de trabajo
 
-## 5. Verificación requerida antes de finalizar cambios
-
-1. Ejecutar `npm run lint` (`tsc --noEmit`) sin errores.
-2. Ejecutar `npm run build` (`vite build`) sin errores.
-3. Cuando exista UI implementada, verificar comportamiento en viewport móvil Android (orientación `portrait` y `landscape`) y áreas táctiles mínimas (`44 × 44 px`).
+1. **Distingue claramente entre lo implementado y lo futuro.** No marques como implementadas las funcionalidades de Fases 2–10 que aún no existen en el código.
+2. **No inventes modelos ni disponibilidad.** Cita solo modelos verificados en el código o marcados como pendientes de validación (`Nano Banana`).
+3. **Respeta las compuertas humanas.** Nunca omitas aprobaciones para Sitemap, Wireframe, Unified Diff, cambios destructivos, edición A+B, activos generados, dependencias, integraciones o sobrescrituras de sincronización.
+4. **Cumple las reglas de capas y seguridad** (`docs/ARCHITECTURE.md`, `docs/SECURITY.md` y `docs/CONTRIBUTING.md`), manteniendo cualquier secreto exclusivamente en servidor.
+5. **Verificación honesta:** no afirmes que algo fue probado sin ejecutar comprobaciones reales; en cambios exclusivamente documentales no modifiques código fuente ni dependencias.
