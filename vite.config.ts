@@ -19,7 +19,16 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 3000,
-    allowedHosts: true,
+    allowedHosts: [
+      'localhost',
+      '127.0.0.1',
+      '.run.app',
+      '.aistudio.google.com',
+      '.corp.google.com',
+    ],
+    fs: {
+      deny: ['.env', '.env.*', '.git', 'server/**', '*.pem', '*.key'],
+    },
     hmr: false,
   },
 });

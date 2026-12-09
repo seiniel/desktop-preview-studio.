@@ -2,21 +2,30 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, {
+  type Express,
   type NextFunction,
   type Request,
   type Response,
 } from 'express';
 import { createAiDesignRouter } from './server/aiDesignRoutes.ts';
-import { getServerAiConfig } from './server/config.ts';
+import {
+  getServerAiConfig,
+  validateDeploymentStoragePolicy,
+  type ServerAiConfig,
+} from './server/config.ts';
+import { initializeRateLimiterPersistence } from './server/rateLimiter.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-async function startServer() {
-  const cfg = getServerAiConfig();
+export function createBaseExpressApp(cfg: ServerAiConfig): Express {
   const app = express();
 
-  app.set('trust proxy', 1);
+  if (cfg.trustProxyDisabled || !cfg.trustedProxyMatcher) {
+    app.set('trust proxy', false);
+  } else {
+    app.set('trust proxy', cfg.trustedProxyMatcher);
+  }
 
   app.use('/api', (_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -74,6 +83,16 @@ async function startServer() {
     },
   );
 
+  return app;
+}
+
+async function startServer() {
+  const cfg = getServerAiConfig();
+  validateDeploymentStoragePolicy(cfg);
+  initializeRateLimiterPersistence();
+
+  const app = createBaseExpressApp(cfg);
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -103,14 +122,20 @@ async function startServer() {
     });
   }
 
-  app.listen(cfg.port, '0.0.0.0', () => {
+  app.listen(cfg.port, cfg.bindHost, () => {
     console.log(
-      `Desktop Preview Studio server escuchando en http://0.0.0.0:${cfg.port} (modo: ${process.env.NODE_ENV ?? 'development'})`,
+      `Desktop Preview Studio server escuchando en http://${cfg.bindHost}:${cfg.port} (modo: ${process.env.NODE_ENV ?? 'development'})`,
     );
   });
 }
 
-startServer().catch((err) => {
-  console.error('Error fatal al iniciar el servidor Express:', err);
-  process.exit(1);
-});
+const isDirectEntry =
+  Boolean(process.argv[1]) &&
+  fs.realpathSync(process.argv[1]) === fs.realpathSync(__filename);
+
+if (isDirectEntry) {
+  startServer().catch((err) => {
+    console.error('Error fatal al iniciar el servidor Express:', err);
+    process.exit(1);
+  });
+}

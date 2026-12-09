@@ -10,10 +10,12 @@ import {
   type VariantPromptInput,
 } from './geminiClient.ts';
 import {
+  PersistenceError,
   checkAndConsumeIpRateLimit,
+  computePayloadSha256,
   getQuotaSnapshot,
+  isPersistenceLocked,
   normalizeClientIp,
-  recordGlobalTokenUsage,
   runWithIdempotencyLock,
 } from './rateLimiter.ts';
 
@@ -280,6 +282,14 @@ function toProxySafeHttpStatus(status: number, body?: unknown): number {
       body && typeof body === 'object'
         ? (body as Record<string, unknown>).code
         : undefined;
+    if (
+      code === 'PERSISTENCE_UNAVAILABLE_LOCK' ||
+      code === 'PERSISTENCE_CORRUPT_LOCK' ||
+      code === 'LEDGER_COMPACTION_BLOCKED' ||
+      code === 'PENDING_LEDGER_CAPACITY_EXCEEDED'
+    ) {
+      return 503;
+    }
     if (code === 'ALL_MODELS_TRANSIENT_FAILURE') {
       return 429;
     }
@@ -296,12 +306,14 @@ export function createAiDesignRouter(): Router {
 
   router.get('/status', (_req: Request, res: Response) => {
     const cfg = getServerAiConfig();
+    const lock = isPersistenceLocked();
     res.json({
       keyConfigured: Boolean(cfg.geminiApiKey),
       configuredModels: cfg.configuredModels,
       misconfiguredModelVars: cfg.misconfiguredModelVars,
       suggestedAlternatives: cfg.suggestedAlternativeModels,
       quota: getQuotaSnapshot(),
+      persistenceLocked: lock.locked,
       limits: {
         ratePerMinutePerIp: cfg.rateLimitPerMinutePerIp,
         ratePerDayPerIp: cfg.rateLimitPerDayPerIp,
@@ -313,11 +325,55 @@ export function createAiDesignRouter(): Router {
     });
   });
 
-  router.post('/models/validate', async (_req: Request, res: Response) => {
+  router.post('/models/validate', async (req: Request, res: Response) => {
+    const lock = isPersistenceLocked();
+    if (lock.locked) {
+      res.status(503).json({
+        error: lock.reason,
+        code: lock.code,
+      });
+      return;
+    }
+
     try {
+      const clientIp = normalizeClientIp(req.ip);
+      const rateCheck = checkAndConsumeIpRateLimit(clientIp);
+      if (!rateCheck.allowed) {
+        res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds ?? 60));
+        res.status(429).json({
+          error: rateCheck.message,
+          code:
+            rateCheck.reason === 'global-quota'
+              ? 'GLOBAL_QUOTA_EXCEEDED'
+              : 'IP_RATE_LIMIT_EXCEEDED',
+          retryAfterSeconds: rateCheck.retryAfterSeconds ?? 60,
+          quota: rateCheck.quota,
+        });
+        return;
+      }
+
       const report = await validateConfiguredModels();
       res.json(report);
     } catch (err) {
+      if (err instanceof PersistenceError) {
+        res.status(503).json({
+          error: err.message,
+          code: err.code,
+          details: err.details,
+        });
+        return;
+      }
+      if (err instanceof GeminiBackendError && err.code === 'GLOBAL_QUOTA_EXCEEDED') {
+        const retryAfter = Number(err.details?.retryAfterSeconds ?? 60);
+        res.setHeader('Retry-After', String(retryAfter));
+        res.status(429).json({
+          error: err.message,
+          code: err.code,
+          retryAfterSeconds: retryAfter,
+          quota: getQuotaSnapshot(),
+        });
+        return;
+      }
       const message =
         err instanceof Error
           ? err.message
@@ -452,103 +508,148 @@ export function createAiDesignRouter(): Router {
       return;
     }
 
+    const lock = isPersistenceLocked();
+    if (lock.locked) {
+      res.status(503).json({
+        error: lock.reason,
+        code: lock.code,
+      });
+      return;
+    }
+
+    const webSearchEnabled = body.webSearchEnabled !== false;
     const clientIp = normalizeClientIp(req.ip);
     const idempotencyKey = `${clientIp}:${requestId}`;
-
-    const outcome = await runWithIdempotencyLock(idempotencyKey, async () => {
-      const rateCheck = checkAndConsumeIpRateLimit(clientIp);
-      if (!rateCheck.allowed) {
-        const code =
-          rateCheck.reason === 'global-quota'
-            ? 'GLOBAL_QUOTA_EXCEEDED'
-            : 'IP_RATE_LIMIT_EXCEEDED';
-        return {
-          status: 429,
-          body: {
-            error: rateCheck.message,
-            code,
-            retryAfterSeconds: rateCheck.retryAfterSeconds ?? 60,
-            quota: rateCheck.quota,
-          },
-        };
-      }
-
-      if (!cfg.geminiApiKey) {
-        return {
-          status: 503,
-          body: {
-            error:
-              'La clave GEMINI_API_KEY no está configurada en el servidor Express. Añádela en las variables de entorno del servidor para generar cambios reales.',
-            code: 'GEMINI_KEY_MISSING',
-            quota: rateCheck.quota,
-          },
-        };
-      }
-
-      const webSearchEnabled = body.webSearchEnabled !== false;
-
-      try {
-        const result = await generateDesignDiffWithFailover({
-          instruction,
-          targetVersion,
-          variants,
-          conversationHistory: history,
-          referenceImages,
-          webSearchEnabled,
-        });
-
-        const updatedQuota = recordGlobalTokenUsage(result.totalTokens);
-        const sentFiles = variants.flatMap((v) =>
-          v.files.map((f) => `${v.versionId}:${f.path}`),
-        );
-
-        return {
-          status: 200,
-          body: {
-            requestId,
-            modelUsed: result.modelUsed,
-            failoverUsed: result.failoverUsed,
-            attemptedModels: result.attemptedModels,
-            reply: result.reply,
-            summary: result.summary,
-            patches: result.patches,
-            webSources: result.webSources,
-            webSearchQueries: result.webSearchQueries,
-            sentFiles,
-            referenceImageCount: referenceImages.length,
-            usage: {
-              inputTokens: result.inputTokens,
-              outputTokens: result.outputTokens,
-              totalTokens: result.totalTokens,
-            },
-            quota: updatedQuota,
-          },
-        };
-      } catch (err) {
-        if (err instanceof GeminiBackendError) {
-          return {
-            status: err.status,
-            body: {
-              error: err.message,
-              code: err.code,
-              details: err.details,
-              quota: getQuotaSnapshot(),
-            },
-          };
-        }
-        return {
-          status: 502,
-          body: {
-            error:
-              err instanceof Error
-                ? err.message
-                : 'Error inesperado al generar cambios con Gemini.',
-            code: 'GEMINI_UNEXPECTED_ERROR',
-            quota: getQuotaSnapshot(),
-          },
-        };
-      }
+    const payloadHash = computePayloadSha256({
+      instruction,
+      targetVersion,
+      bothConfirmed: body.bothConfirmed === true,
+      variants,
+      referenceImages,
+      history,
+      webSearchEnabled,
     });
+
+    let outcome: { status: number; body: unknown; deduplicated: boolean };
+    try {
+      outcome = await runWithIdempotencyLock(
+        idempotencyKey,
+        payloadHash,
+        async () => {
+          const rateCheck = checkAndConsumeIpRateLimit(clientIp);
+          if (!rateCheck.allowed) {
+            const code =
+              rateCheck.reason === 'global-quota'
+                ? 'GLOBAL_QUOTA_EXCEEDED'
+                : 'IP_RATE_LIMIT_EXCEEDED';
+            return {
+              status: 429,
+              body: {
+                error: rateCheck.message,
+                code,
+                retryAfterSeconds: rateCheck.retryAfterSeconds ?? 60,
+                quota: rateCheck.quota,
+              },
+            };
+          }
+
+          if (!cfg.geminiApiKey) {
+            return {
+              status: 503,
+              body: {
+                error:
+                  'La clave GEMINI_API_KEY no está configurada en el servidor Express. Añádela en las variables de entorno del servidor para generar cambios reales.',
+                code: 'GEMINI_KEY_MISSING',
+                quota: rateCheck.quota,
+              },
+            };
+          }
+
+          try {
+            const result = await generateDesignDiffWithFailover({
+              instruction,
+              targetVersion,
+              variants,
+              conversationHistory: history,
+              referenceImages,
+              webSearchEnabled,
+            });
+
+            const updatedQuota = getQuotaSnapshot();
+            const sentFiles = variants.flatMap((v) =>
+              v.files.map((f) => `${v.versionId}:${f.path}`),
+            );
+
+            return {
+              status: 200,
+              body: {
+                requestId,
+                modelUsed: result.modelUsed,
+                failoverUsed: result.failoverUsed,
+                attemptedModels: result.attemptedModels,
+                reply: result.reply,
+                summary: result.summary,
+                patches: result.patches,
+                webSources: result.webSources,
+                webSearchQueries: result.webSearchQueries,
+                sentFiles,
+                referenceImageCount: referenceImages.length,
+                usage: {
+                  inputTokens: result.inputTokens,
+                  outputTokens: result.outputTokens,
+                  totalTokens: result.totalTokens,
+                },
+                quota: updatedQuota,
+              },
+            };
+          } catch (err) {
+            if (err instanceof PersistenceError) {
+              return {
+                status: err.status,
+                body: {
+                  error: err.message,
+                  code: err.code,
+                  details: err.details,
+                  quota: getQuotaSnapshot(),
+                },
+              };
+            }
+            if (err instanceof GeminiBackendError) {
+              return {
+                status: err.status,
+                body: {
+                  error: err.message,
+                  code: err.code,
+                  details: err.details,
+                  quota: getQuotaSnapshot(),
+                },
+              };
+            }
+            return {
+              status: 502,
+              body: {
+                error:
+                  err instanceof Error
+                    ? err.message
+                    : 'Error inesperado al generar cambios con Gemini.',
+                code: 'GEMINI_UNEXPECTED_ERROR',
+                quota: getQuotaSnapshot(),
+              },
+            };
+          }
+        },
+      );
+    } catch (err) {
+      if (err instanceof PersistenceError) {
+        res.status(503).json({
+          error: err.message,
+          code: err.code,
+          details: err.details,
+        });
+        return;
+      }
+      throw err;
+    }
 
     const safeStatus = toProxySafeHttpStatus(outcome.status, outcome.body);
 

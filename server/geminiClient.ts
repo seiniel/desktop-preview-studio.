@@ -1,5 +1,13 @@
+import crypto from 'node:crypto';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { getServerAiConfig } from './config.ts';
+import {
+  PersistenceError,
+  commitTokenReservation,
+  failAmbiguousTokenReservation,
+  releaseTokenReservation,
+  reserveTokenBudget,
+} from './rateLimiter.ts';
 import {
   instructionNeedsWebSearch,
   isSafeHttpUrl,
@@ -215,6 +223,175 @@ export function estimateTextTokens(text: string): number {
   return Math.ceil(text.length / 3.5);
 }
 
+function isAmbiguousBillingError(err: unknown): boolean {
+  const { status, name, message } = extractErrorInfo(err);
+  if (
+    name === 'TimeoutError' ||
+    name === 'AbortError' ||
+    status === 408 ||
+    status === 500 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    status === undefined
+  ) {
+    return true;
+  }
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('unavailable') ||
+    lower.includes('deadline_exceeded') ||
+    lower.includes('timeout') ||
+    lower.includes('timed out') ||
+    lower.includes('aborted') ||
+    lower.includes('econnreset') ||
+    lower.includes('etimedout') ||
+    lower.includes('fetch failed')
+  );
+}
+
+type GenerateContentUsageMetadata = {
+  promptTokenCount?: number;
+  candidatesTokenCount?: number;
+  totalTokenCount?: number;
+};
+
+type GenerateContentResponseLike = {
+  text?: string;
+  usageMetadata?: GenerateContentUsageMetadata;
+  candidates?: Array<{
+    groundingMetadata?: {
+      webSearchQueries?: unknown;
+      groundingChunks?: Array<{
+        web?: { uri?: unknown; title?: unknown };
+      }>;
+    };
+  }>;
+};
+
+export interface GeminiClientLike {
+  models: {
+    get: (params: {
+      model: string;
+      config?: Record<string, unknown>;
+    }) => Promise<unknown>;
+    countTokens: (params: {
+      model: string;
+      contents: unknown;
+      config?: Record<string, unknown>;
+    }) => Promise<{ totalTokens?: number }>;
+    generateContent: (params: {
+      model: string;
+      contents: unknown;
+      config?: Record<string, unknown>;
+    }) => Promise<GenerateContentResponseLike>;
+  };
+}
+
+interface ValidationCacheEntry {
+  expiresAt: number;
+  report: ModelValidationReport;
+}
+
+const VALIDATION_CACHE_TTL_MS = 60_000;
+let validationCache: { key: string; entry: ValidationCacheEntry } | null = null;
+
+export function clearModelValidationCacheForTests(): void {
+  validationCache = null;
+}
+
+async function invokeTrackedGenerateContent(params: {
+  ai: GeminiClientLike;
+  model: string;
+  contents: unknown;
+  config: Record<string, unknown>;
+  estimatedInputTokens: number;
+  maxOutputTokens: number;
+  operationKind: 'edit' | 'validate';
+  nowMs?: number;
+}): Promise<GenerateContentResponseLike> {
+  const nowMs = params.nowMs ?? Date.now();
+  const worstCaseTokens = Math.max(
+    1,
+    Math.ceil(params.estimatedInputTokens) + Math.max(1, Math.ceil(params.maxOutputTokens)),
+  );
+  const reservation = reserveTokenBudget(worstCaseTokens, {
+    operationKind: params.operationKind,
+    nowMs,
+  });
+  if (!reservation.reserved) {
+    throw new GeminiBackendError(
+      reservation.message,
+      429,
+      'GLOBAL_QUOTA_EXCEEDED',
+      {
+        retryAfterSeconds: reservation.retryAfterSeconds,
+        quota: reservation.quota,
+      },
+    );
+  }
+
+  try {
+    const resp = await params.ai.models.generateContent({
+      model: params.model,
+      contents: params.contents,
+      config: params.config,
+    });
+
+    const usage = resp.usageMetadata;
+    const hasConfirmedPrompt = typeof usage?.promptTokenCount === 'number';
+    const hasConfirmedOut = typeof usage?.candidatesTokenCount === 'number';
+    const hasConfirmedTotal = typeof usage?.totalTokenCount === 'number';
+
+    if (hasConfirmedTotal) {
+      commitTokenReservation(
+        reservation.reservationId,
+        { confirmedTokens: usage!.totalTokenCount! },
+        nowMs,
+      );
+    } else if (hasConfirmedPrompt || hasConfirmedOut) {
+      const confirmedPart =
+        (hasConfirmedPrompt ? usage!.promptTokenCount! : 0) +
+        (hasConfirmedOut ? usage!.candidatesTokenCount! : 0);
+      const estimatedPart =
+        (hasConfirmedPrompt ? 0 : params.estimatedInputTokens) +
+        (hasConfirmedOut ? 0 : estimateTextTokens(resp.text ?? ''));
+      commitTokenReservation(
+        reservation.reservationId,
+        { confirmedTokens: confirmedPart, estimatedTokens: estimatedPart },
+        nowMs,
+      );
+    } else {
+      commitTokenReservation(
+        reservation.reservationId,
+        {
+          estimatedTokens:
+            params.estimatedInputTokens + estimateTextTokens(resp.text ?? ''),
+        },
+        nowMs,
+      );
+    }
+
+    return resp;
+  } catch (err) {
+    if (err instanceof PersistenceError) {
+      throw err;
+    }
+    if (isAmbiguousBillingError(err)) {
+      const info = extractErrorInfo(err);
+      failAmbiguousTokenReservation(
+        reservation.reservationId,
+        worstCaseTokens,
+        `${params.operationKind}:${params.model}:${info.name ?? info.status ?? 'ambiguous'}`,
+        nowMs,
+      );
+    } else {
+      releaseTokenReservation(reservation.reservationId, nowMs);
+    }
+    throw err;
+  }
+}
+
 function getLowLatencyThinkingConfig(
   model: string,
 ): { thinkingLevel: ThinkingLevel } | undefined {
@@ -318,9 +495,14 @@ export function buildDesignAgentPrompt(options: {
   return { systemInstruction, userPrompt };
 }
 
-export async function validateConfiguredModels(): Promise<ModelValidationReport> {
+export async function validateConfiguredModels(options?: {
+  aiClientOverride?: GeminiClientLike;
+  nowMs?: number;
+  bypassCache?: boolean;
+}): Promise<ModelValidationReport> {
   const cfg = getServerAiConfig();
-  const checkedAt = new Date().toISOString();
+  const nowMs = options?.nowMs ?? Date.now();
+  const checkedAt = new Date(nowMs).toISOString();
 
   if (cfg.misconfiguredModelVars.length > 0) {
     return {
@@ -339,7 +521,7 @@ export async function validateConfiguredModels(): Promise<ModelValidationReport>
     };
   }
 
-  if (!cfg.geminiApiKey) {
+  if (!cfg.geminiApiKey && !options?.aiClientOverride) {
     return {
       keyConfigured: false,
       allModelsAvailable: false,
@@ -356,7 +538,22 @@ export async function validateConfiguredModels(): Promise<ModelValidationReport>
     };
   }
 
-  const ai = getAiClient();
+  const cacheKey = crypto
+    .createHmac('sha256', cfg.processCredentialSalt)
+    .update(`${cfg.geminiApiKey}:${cfg.configuredModels.join(',')}`)
+    .digest('hex');
+
+  if (
+    !options?.bypassCache &&
+    validationCache &&
+    validationCache.key === cacheKey &&
+    validationCache.entry.expiresAt > nowMs
+  ) {
+    return validationCache.entry.report;
+  }
+
+  const ai: GeminiClientLike =
+    options?.aiClientOverride ?? (getAiClient() as unknown as GeminiClientLike);
   const results: ModelValidationItem[] = [];
 
   for (const model of cfg.configuredModels) {
@@ -366,7 +563,8 @@ export async function validateConfiguredModels(): Promise<ModelValidationReport>
         config: { abortSignal: AbortSignal.timeout(5_000) },
       });
       const thinkingConfig = getLowLatencyThinkingConfig(model);
-      await ai.models.generateContent({
+      await invokeTrackedGenerateContent({
+        ai,
         model,
         contents: 'Responde solo OK',
         config: {
@@ -374,9 +572,19 @@ export async function validateConfiguredModels(): Promise<ModelValidationReport>
           ...(thinkingConfig ? { thinkingConfig } : {}),
           abortSignal: AbortSignal.timeout(9_000),
         },
+        estimatedInputTokens: 12,
+        maxOutputTokens: 32,
+        operationKind: 'validate',
+        nowMs,
       });
       results.push({ model, available: true });
     } catch (err) {
+      if (err instanceof PersistenceError) {
+        throw err;
+      }
+      if (err instanceof GeminiBackendError && err.code === 'GLOBAL_QUOTA_EXCEEDED') {
+        throw err;
+      }
       const info = extractErrorInfo(err);
       results.push({
         model,
@@ -397,7 +605,7 @@ export async function validateConfiguredModels(): Promise<ModelValidationReport>
     ? `Todos los modelos configurados (${cfg.configuredModels.join(', ')}) respondieron correctamente.`
     : `Validación completada con incidencias en: ${unavailableNames.join(', ')}. Se requiere aprobación explícita para usar modelos alternativos (${cfg.suggestedAlternativeModels.join(', ')}) sin cambio silencioso.`;
 
-  return {
+  const report: ModelValidationReport = {
     keyConfigured: true,
     allModelsAvailable,
     primaryAvailable,
@@ -406,6 +614,16 @@ export async function validateConfiguredModels(): Promise<ModelValidationReport>
     suggestedAlternatives: cfg.suggestedAlternativeModels,
     message,
   };
+
+  validationCache = {
+    key: cacheKey,
+    entry: {
+      expiresAt: nowMs + VALIDATION_CACHE_TTL_MS,
+      report,
+    },
+  };
+
+  return report;
 }
 
 
@@ -673,6 +891,7 @@ export async function generateDesignDiffWithFailover(options: {
   conversationHistory: ConversationTurnInput[];
   referenceImages?: ReferenceImageInput[];
   webSearchEnabled?: boolean;
+  aiClientOverride?: GeminiClientLike;
 }): Promise<GeminiEditOutput> {
   const cfg = getServerAiConfig();
   if (cfg.misconfiguredModelVars.length > 0) {
@@ -683,7 +902,8 @@ export async function generateDesignDiffWithFailover(options: {
       { misconfiguredModelVars: cfg.misconfiguredModelVars },
     );
   }
-  const ai = getAiClient();
+  const ai: GeminiClientLike =
+    options.aiClientOverride ?? (getAiClient() as unknown as GeminiClientLike);
   const referenceImages = options.referenceImages ?? [];
   const webSearchEnabled = options.webSearchEnabled !== false;
   const shouldUseWebSearch =
@@ -860,13 +1080,21 @@ export async function generateDesignDiffWithFailover(options: {
         return { obj, extracted };
       };
 
+      const estimatePromptTokens = (promptContents: typeof contents): number => {
+        if (typeof promptContents === 'string') {
+          return estimateTextTokens(`${systemInstruction}\n${promptContents}`);
+        }
+        return estimatedInputTokens;
+      };
+
       const callGenerate = async (
         promptContents: typeof contents,
         timeoutMs: number,
         useSearchTool: boolean,
       ) => {
         const thinkingConfig = getLowLatencyThinkingConfig(model);
-        const resp = await ai.models.generateContent({
+        const resp = await invokeTrackedGenerateContent({
+          ai,
           model,
           contents: promptContents,
           config: {
@@ -878,6 +1106,9 @@ export async function generateDesignDiffWithFailover(options: {
             responseMimeType: 'application/json',
             responseSchema,
           },
+          estimatedInputTokens: estimatePromptTokens(promptContents),
+          maxOutputTokens: cfg.maxOutputTokensPerRequest,
+          operationKind: 'edit',
         });
         const text = (resp.text ?? '').trim();
         if (!text) {
@@ -909,16 +1140,21 @@ export async function generateDesignDiffWithFailover(options: {
           'Al final, en una última línea separada, escribe exactamente `[[REQUIERE_DIFF: SI]]` si el usuario pidió modificar el código HTML/CSS/JS del proyecto, o `[[REQUIERE_DIFF: NO]]` si solo preguntó o pidió buscar información.',
         ].join('\n');
 
-        const resp = await ai.models.generateContent({
+        const searchMaxOut = Math.min(4_000, cfg.maxOutputTokensPerRequest);
+        const resp = await invokeTrackedGenerateContent({
+          ai,
           model,
           contents,
           config: {
             abortSignal: AbortSignal.timeout(timeoutMs),
             systemInstruction: searchSystem,
-            maxOutputTokens: Math.min(4_000, cfg.maxOutputTokensPerRequest),
+            maxOutputTokens: searchMaxOut,
             ...(thinkingConfig ? { thinkingConfig } : {}),
             tools: [{ googleSearch: {} }],
           },
+          estimatedInputTokens,
+          maxOutputTokens: searchMaxOut,
+          operationKind: 'edit',
         });
         const rawText = (resp.text ?? '').trim();
         if (!rawText) {
@@ -1107,7 +1343,14 @@ export async function generateDesignDiffWithFailover(options: {
               extraTotalTokens += generation.resp.usageMetadata?.totalTokenCount ?? 0;
               generation = repaired;
             }
-          } catch {
+          } catch (repairErr) {
+            if (
+              repairErr instanceof PersistenceError ||
+              (repairErr instanceof GeminiBackendError &&
+                repairErr.code === 'GLOBAL_QUOTA_EXCEEDED')
+            ) {
+              throw repairErr;
+            }
             // Si falla el reintento de reparación, conservar el diff original para revisión del usuario
           }
         }
@@ -1160,7 +1403,13 @@ export async function generateDesignDiffWithFailover(options: {
         totalTokens,
       };
     } catch (err) {
+      if (err instanceof PersistenceError) {
+        throw err;
+      }
       if (err instanceof GeminiBackendError) {
+        if (err.code === 'GLOBAL_QUOTA_EXCEEDED') {
+          throw err;
+        }
         throw err;
       }
       if (isModelNotFoundOrUnsupported(err)) {
@@ -1247,7 +1496,8 @@ export async function generateDesignDiffWithFailover(options: {
           }
           try {
             const thinkingConfig = getLowLatencyThinkingConfig(fallbackModel);
-            const resp = await ai.models.generateContent({
+            const resp = await invokeTrackedGenerateContent({
+              ai,
               model: fallbackModel,
               contents: groundedContents,
               config: {
@@ -1258,6 +1508,11 @@ export async function generateDesignDiffWithFailover(options: {
                 responseMimeType: 'application/json',
                 responseSchema,
               },
+              estimatedInputTokens:
+                estimateTextTokens(`${systemInstruction}\n${groundedPrompt}`) +
+                referenceImages.length * 600,
+              maxOutputTokens: cfg.maxOutputTokensPerRequest,
+              operationKind: 'edit',
             });
             const text = (resp.text ?? '').trim();
             if (!text) {
@@ -1339,12 +1594,26 @@ export async function generateDesignDiffWithFailover(options: {
               outputTokens: outTok,
               totalTokens: totTok,
             };
-          } catch {
+          } catch (fbErr) {
+            if (
+              fbErr instanceof PersistenceError ||
+              (fbErr instanceof GeminiBackendError &&
+                fbErr.code === 'GLOBAL_QUOTA_EXCEEDED')
+            ) {
+              throw fbErr;
+            }
             // Continuar con el siguiente modelo configurado si este falló
           }
         }
       }
-    } catch {
+    } catch (searchFallbackErr) {
+      if (
+        searchFallbackErr instanceof PersistenceError ||
+        (searchFallbackErr instanceof GeminiBackendError &&
+          searchFallbackErr.code === 'GLOBAL_QUOTA_EXCEEDED')
+      ) {
+        throw searchFallbackErr;
+      }
       // Si la búsqueda web alternativa tampoco logra responder, reportar el error original
     }
   }
