@@ -7,6 +7,16 @@ import type {
   WebSearchSource,
 } from '../../version-b/types';
 
+let authCsrfToken: string | null = null;
+
+export function setAiAuthCsrfToken(token: string | null): void {
+  authCsrfToken = token;
+}
+
+function getAuthHeaders(): Record<string, string> {
+  return authCsrfToken ? { 'X-CSRF-Token': authCsrfToken } : {};
+}
+
 export interface AiQuotaStatus {
   utcDate: string;
   usedTokens: number;
@@ -290,7 +300,7 @@ export async function validateAiModelsAvailability(): Promise<ModelValidationRes
       method: 'POST',
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: { Accept: 'application/json' },
+      headers: { Accept: 'application/json', ...getAuthHeaders() },
     });
     try {
       const data = await parseJsonResponseSafely(
@@ -342,6 +352,7 @@ export async function requestAiDesignEdit(
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
+          ...getAuthHeaders(),
         },
         body: JSON.stringify(payload),
         signal:
