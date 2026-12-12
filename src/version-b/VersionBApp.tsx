@@ -5,6 +5,7 @@ import {
   useState,
   type KeyboardEvent,
   type PointerEvent,
+  type FormEvent,
 } from 'react';
 import type {
   AITargetVersion,
@@ -1848,7 +1849,7 @@ export function VersionBApp() {
     return () => { active = false; };
   }, []);
 
-  const handleLogin = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!password || isSubmitting) return;
     setIsSubmitting(true);
