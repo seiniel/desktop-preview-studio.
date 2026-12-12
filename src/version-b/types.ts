@@ -21,7 +21,7 @@ export type AITargetVersion = VersionId | 'both';
 
 export type CompareMode = 'single' | 'split';
 
-export type ProjectSourceKind = 'sample' | 'static' | 'external-url';
+export type ProjectSourceKind = 'blank' | 'sample' | 'static' | 'external-url';
 
 export type TextFileKind = 'html' | 'css' | 'js' | 'other';
 

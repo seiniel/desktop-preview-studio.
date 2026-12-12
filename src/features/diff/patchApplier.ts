@@ -350,7 +350,16 @@ export function prepareValidatedPatchBundle(options: {
     }
 
     const nextFiles = Array.from(tempFilesMap.values());
-    const nextEntryFile = currentVer.entryFile || 'index.html';
+    let nextEntryFile = currentVer.entryFile || 'index.html';
+    if (
+      originalFiles.length === 0 &&
+      !nextFiles.some((f) => f.path === nextEntryFile && f.type === 'html')
+    ) {
+      const createdHtml = nextFiles.find((f) => f.type === 'html');
+      if (createdHtml) {
+        nextEntryFile = createdHtml.path;
+      }
+    }
 
     if (validationErrors.length === 0) {
       const syntaxResult = validateTempProjectFiles({
@@ -454,9 +463,20 @@ export function buildCommittedProjectFromPreparedPatches(options: {
   }
 
   const totalSizeBytes = calculateDeduplicatedVersionsBytes(nextVersions);
+  const hasAnyFiles =
+    nextVersions.A.files.length > 0 || nextVersions.B.files.length > 0;
+  const nextSourceKind =
+    options.project.sourceKind === 'sample'
+      ? 'static'
+      : options.project.sourceKind === 'blank'
+        ? hasAnyFiles
+          ? 'static'
+          : 'blank'
+        : options.project.sourceKind;
+
   return {
     ...options.project,
-    sourceKind: options.project.sourceKind === 'sample' ? 'static' : options.project.sourceKind,
+    sourceKind: nextSourceKind,
     versions: nextVersions,
     totalSizeBytes,
     updatedAt: now,

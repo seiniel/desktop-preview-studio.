@@ -65,6 +65,7 @@ interface DesktopBrowserPreviewProps {
     sourceVersion: VersionId,
     targetVersion: VersionId,
   ) => void;
+  onOpenImport?: () => void;
 }
 
 interface BrowserWindowPaneProps {
@@ -139,8 +140,12 @@ function BrowserWindowPane({
   const hasProjectFiles =
     project?.sourceKind !== 'external-url' &&
     Boolean(versionObj && versionObj.files.length > 0);
+  const isSampleFallback =
+    project?.sourceKind === 'sample' && !isExternalUrl && !hasProjectFiles;
+  const isBlankEmpty =
+    !isExternalUrl && !hasProjectFiles && !isSampleFallback;
 
-  // Construir documento aislado para archivos del proyecto (con data URLs para sandbox opaco y revocación de ObjectURLs) o muestra base
+  // Construir documento aislado para archivos del proyecto, muestra legacy o estado vacío sin contenido ficticio
   useEffect(() => {
     if (isExternalUrl) {
       setBundledHtml('');
@@ -198,17 +203,31 @@ function BrowserWindowPane({
       };
     }
 
-    setBundledHtml(
-      buildSamplePreviewHtml({
-        version,
-        previewId,
-        studioOrigin,
-      }),
-    );
+    if (isSampleFallback) {
+      setBundledHtml(
+        buildSamplePreviewHtml({
+          version,
+          previewId,
+          studioOrigin,
+        }),
+      );
+      setBlockedExternalCss([]);
+      setBlockedExternalScripts([]);
+      setPreviewWarnings([]);
+      setPreviewStatus('loading');
+      setRuntimeError(null);
+      setScrollPct(0);
+      if (reportMetrics && onScrollComputed) {
+        onScrollComputed(0);
+      }
+      return;
+    }
+
+    setBundledHtml('');
     setBlockedExternalCss([]);
     setBlockedExternalScripts([]);
     setPreviewWarnings([]);
-    setPreviewStatus('loading');
+    setPreviewStatus('ready');
     setRuntimeError(null);
     setScrollPct(0);
     if (reportMetrics && onScrollComputed) {
@@ -217,6 +236,7 @@ function BrowserWindowPane({
   }, [
     isExternalUrl,
     hasProjectFiles,
+    isSampleFallback,
     versionObj,
     blobsByHash,
     project?.allowedExternalScripts,
@@ -340,6 +360,9 @@ function BrowserWindowPane({
       action: ScrollCommandAction,
       options?: { percent?: number; deltaX?: number; deltaY?: number },
     ) => {
+      if (isBlankEmpty) {
+        return;
+      }
       if (action === 'reset' && scrollerRef.current) {
         scrollerRef.current.scrollTo({ top: 0, left: 0, behavior: 'auto' });
       }
@@ -355,10 +378,13 @@ function BrowserWindowPane({
         },
       });
     },
-    [],
+    [isBlankEmpty],
   );
 
   const handleRefreshPreview = useCallback(() => {
+    if (isBlankEmpty) {
+      return;
+    }
     if (isExternalUrl || previewStatus === 'error') {
       setReloadNonce((prev) => prev + 1);
       return;
@@ -371,7 +397,7 @@ function BrowserWindowPane({
         requestId: `refresh-${Date.now()}`,
       },
     });
-  }, [isExternalUrl, previewStatus]);
+  }, [isBlankEmpty, isExternalUrl, previewStatus]);
 
   const handleDragPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     dragPointerRef.current = {
@@ -512,12 +538,14 @@ function BrowserWindowPane({
               ? `Solo lectura · ${project?.externalUrl}`
               : hasProjectFiles && versionObj
                 ? `${showCompactVersionTabs ? '' : `Diseño ${version} · `}${versionObj.entryFile}`
-                : `${showCompactVersionTabs ? '' : `Diseño ${version} · `}atelierkinetik.es`}
+                : isSampleFallback
+                  ? `${showCompactVersionTabs ? '' : `Diseño ${version} · `}atelierkinetik.es`
+                  : `${showCompactVersionTabs ? '' : `Diseño ${version} · `}Proyecto en blanco`}
           </span>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {previewStatus === 'loading' && (
+          {previewStatus === 'loading' && !isBlankEmpty && (
             <span
               role="status"
               aria-live="polite"
@@ -565,14 +593,15 @@ function BrowserWindowPane({
 
           <button
             type="button"
+            disabled={isBlankEmpty}
             onClick={handleRefreshPreview}
             aria-label={`Refrescar vista previa Diseño ${version}`}
-            className="inline-flex min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded border border-[#2A2A2E] bg-[#1C1C20] px-1.5 text-[11px] text-[#F5F5F5] hover:border-[#A1A1AA]"
+            className="inline-flex min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded border border-[#2A2A2E] bg-[#1C1C20] px-1.5 text-[11px] text-[#F5F5F5] hover:border-[#A1A1AA] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <RefreshCwIcon className="h-3 w-3" />
           </button>
 
-          {!isExternalUrl && scrollPct > 0 && (
+          {!isExternalUrl && !isBlankEmpty && scrollPct > 0 && (
             <button
               type="button"
               onClick={() => sendScrollCommand('reset')}
@@ -663,67 +692,79 @@ function BrowserWindowPane({
         </div>
       )}
 
-      {/* Lienzo scrollable con iframe aislado (sandbox="allow-scripts") */}
+      {/* Lienzo scrollable: superficie blanca pura (#FFFFFF) en blanco o iframe aislado (sandbox="allow-scripts") */}
       <div
         ref={scrollerRef}
-        className="studio-scrollbar relative min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain bg-[#08080A] bg-[radial-gradient(#242429_1px,transparent_1px)] [background-size:18px_18px]"
+        className={`studio-scrollbar relative min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain ${
+          isBlankEmpty
+            ? 'bg-[#FFFFFF]'
+            : 'bg-[#08080A] bg-[radial-gradient(#242429_1px,transparent_1px)] [background-size:18px_18px]'
+        }`}
       >
-        <div
-          className="relative mx-auto bg-[#0F1012]"
-          style={{ width: scaledW, height: scaledH }}
-        >
-          {isExternalUrl && project?.externalUrl ? (
-            <iframe
-              key={`${project.externalUrl}-${reloadNonce}`}
-              ref={iframeRef}
-              title={`Vista previa externa de solo lectura: ${project.externalUrl}`}
-              sandbox="allow-scripts"
-              referrerPolicy="no-referrer"
-              src={project.externalUrl}
-              onLoad={() => setPreviewStatus('ready')}
-              style={{
-                width: viewportWidth,
-                height: iframeCssHeight,
-                transform: `scale(${activeScale})`,
-                transformOrigin: 'top left',
-                border: 0,
-              }}
-              className="absolute left-0 top-0 block bg-[#0F1012]"
-            />
-          ) : (
-            <iframe
-              ref={iframeRef}
-              title={`Vista previa desktop Diseño ${version}, ancho ${viewportWidth} píxeles`}
-              sandbox="allow-scripts"
-              referrerPolicy="no-referrer"
-              srcDoc={bundledHtml}
-              style={{
-                width: viewportWidth,
-                height: iframeCssHeight,
-                transform: `scale(${activeScale})`,
-                transformOrigin: 'top left',
-                border: 0,
-              }}
-              className="absolute left-0 top-0 block bg-[#0F1012]"
-            />
-          )}
+        {isBlankEmpty ? (
+          <div
+            role="region"
+            aria-label={`Vista previa en blanco de Diseño ${version}`}
+            className="h-full w-full bg-[#FFFFFF]"
+          />
+        ) : (
+          <div
+            className="relative mx-auto bg-[#FFFFFF]"
+            style={{ width: scaledW, height: scaledH }}
+          >
+            {isExternalUrl && project?.externalUrl ? (
+              <iframe
+                key={`${project.externalUrl}-${reloadNonce}`}
+                ref={iframeRef}
+                title={`Vista previa externa de solo lectura: ${project.externalUrl}`}
+                sandbox="allow-scripts"
+                referrerPolicy="no-referrer"
+                src={project.externalUrl}
+                onLoad={() => setPreviewStatus('ready')}
+                style={{
+                  width: viewportWidth,
+                  height: iframeCssHeight,
+                  transform: `scale(${activeScale})`,
+                  transformOrigin: 'top left',
+                  border: 0,
+                }}
+                className="absolute left-0 top-0 block bg-[#FFFFFF]"
+              />
+            ) : (
+              <iframe
+                ref={iframeRef}
+                title={`Vista previa desktop Diseño ${version}, ancho ${viewportWidth} píxeles`}
+                sandbox="allow-scripts"
+                referrerPolicy="no-referrer"
+                srcDoc={bundledHtml}
+                style={{
+                  width: viewportWidth,
+                  height: iframeCssHeight,
+                  transform: `scale(${activeScale})`,
+                  transformOrigin: 'top left',
+                  border: 0,
+                }}
+                className="absolute left-0 top-0 block bg-[#FFFFFF]"
+              />
+            )}
 
-          {dragMode && !isExternalUrl && (
-            <div
-              role="application"
-              tabIndex={0}
-              aria-label={`Modo arrastre activo en Diseño ${version}. Arrastra para desplazar o usa flechas arriba y abajo. Pulsa Escape para salir.`}
-              onPointerDown={handleDragPointerDown}
-              onPointerMove={handleDragPointerMove}
-              onPointerUp={handleDragPointerEnd}
-              onPointerCancel={handleDragPointerEnd}
-              onKeyDown={handleDragKeyDown}
-              className={`absolute inset-0 z-10 touch-none bg-[#080808]/10 ${
-                isDragging ? 'cursor-grabbing' : 'cursor-grab'
-              }`}
-            />
-          )}
-        </div>
+            {dragMode && !isExternalUrl && (
+              <div
+                role="application"
+                tabIndex={0}
+                aria-label={`Modo arrastre activo en Diseño ${version}. Arrastra para desplazar o usa flechas arriba y abajo. Pulsa Escape para salir.`}
+                onPointerDown={handleDragPointerDown}
+                onPointerMove={handleDragPointerMove}
+                onPointerUp={handleDragPointerEnd}
+                onPointerCancel={handleDragPointerEnd}
+                onKeyDown={handleDragKeyDown}
+                className={`absolute inset-0 z-10 touch-none bg-[#080808]/10 ${
+                  isDragging ? 'cursor-grabbing' : 'cursor-grab'
+                }`}
+              />
+            )}
+          </div>
+        )}
       </div>
 
       {/* Barra con los 7 controles de scroll aprobados (arriba, abajo, arrastre, inicio, final, reinicio y porcentaje) */}
@@ -736,9 +777,10 @@ function BrowserWindowPane({
           <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
+              disabled={isBlankEmpty}
               onClick={() => sendScrollCommand('top')}
               aria-label="Ir al inicio del documento"
-              className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-md border border-[#242428] bg-[#141417] px-2 text-xs font-medium text-[#F5F5F5] transition-colors hover:border-[#A1A1AA] sm:min-h-[32px]"
+              className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-md border border-[#242428] bg-[#141417] px-2 text-xs font-medium text-[#F5F5F5] transition-colors hover:border-[#A1A1AA] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[32px]"
             >
               <ChevronsUpIcon className="h-3.5 w-3.5" />
               <span className="hidden md:inline">Inicio</span>
@@ -746,9 +788,10 @@ function BrowserWindowPane({
 
             <button
               type="button"
+              disabled={isBlankEmpty}
               onClick={() => sendScrollCommand('up')}
               aria-label="Desplazar arriba"
-              className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-md border border-[#242428] bg-[#141417] px-2 text-xs font-medium text-[#F5F5F5] transition-colors hover:border-[#A1A1AA] sm:min-h-[32px]"
+              className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-md border border-[#242428] bg-[#141417] px-2 text-xs font-medium text-[#F5F5F5] transition-colors hover:border-[#A1A1AA] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[32px]"
             >
               <ArrowUpIcon className="h-3.5 w-3.5" />
               <span className="hidden lg:inline">Arriba</span>
@@ -756,9 +799,10 @@ function BrowserWindowPane({
 
             <button
               type="button"
+              disabled={isBlankEmpty}
               onClick={() => sendScrollCommand('down')}
               aria-label="Desplazar abajo"
-              className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-md border border-[#242428] bg-[#141417] px-2 text-xs font-medium text-[#F5F5F5] transition-colors hover:border-[#A1A1AA] sm:min-h-[32px]"
+              className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-md border border-[#242428] bg-[#141417] px-2 text-xs font-medium text-[#F5F5F5] transition-colors hover:border-[#A1A1AA] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[32px]"
             >
               <ArrowDownIcon className="h-3.5 w-3.5" />
               <span className="hidden lg:inline">Abajo</span>
@@ -766,9 +810,10 @@ function BrowserWindowPane({
 
             <button
               type="button"
+              disabled={isBlankEmpty}
               onClick={() => sendScrollCommand('bottom')}
               aria-label="Ir al final del documento"
-              className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-md border border-[#242428] bg-[#141417] px-2 text-xs font-medium text-[#F5F5F5] transition-colors hover:border-[#A1A1AA] sm:min-h-[32px]"
+              className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-md border border-[#242428] bg-[#141417] px-2 text-xs font-medium text-[#F5F5F5] transition-colors hover:border-[#A1A1AA] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[32px]"
             >
               <ChevronsDownIcon className="h-3.5 w-3.5" />
               <span className="hidden md:inline">Final</span>
@@ -776,9 +821,10 @@ function BrowserWindowPane({
 
             <button
               type="button"
+              disabled={isBlankEmpty}
               onClick={() => sendScrollCommand('reset')}
               aria-label="Reiniciar desplazamiento"
-              className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-md border border-[#242428] bg-[#141417] px-2 text-xs font-medium text-[#F5F5F5] transition-colors hover:border-[#A1A1AA] sm:min-h-[32px]"
+              className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-md border border-[#242428] bg-[#141417] px-2 text-xs font-medium text-[#F5F5F5] transition-colors hover:border-[#A1A1AA] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[32px]"
             >
               <RotateCcwIcon className="h-3.5 w-3.5" />
               <span className="hidden xl:inline">Reinicio</span>
@@ -786,6 +832,7 @@ function BrowserWindowPane({
 
             <button
               type="button"
+              disabled={isBlankEmpty}
               onClick={() => setDragMode((prev) => !prev)}
               aria-pressed={dragMode}
               aria-label={
@@ -793,7 +840,7 @@ function BrowserWindowPane({
                   ? 'Desactivar modo arrastre'
                   : 'Activar modo arrastre táctil o puntero'
               }
-              className={`inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-md border px-2 text-xs font-medium transition-colors sm:min-h-[32px] ${
+              className={`inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-md border px-2 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[32px] ${
                 dragMode
                   ? 'border-[#FF3B3B] bg-[#1C1C20] text-[#F5F5F5]'
                   : 'border-[#242428] bg-[#141417] text-[#A1A1AA] hover:border-[#A1A1AA] hover:text-[#F5F5F5]'
@@ -817,6 +864,7 @@ function BrowserWindowPane({
               min={0}
               max={100}
               step={1}
+              disabled={isBlankEmpty}
               value={scrollPct}
               aria-valuetext={`${scrollPct} por ciento`}
               onChange={(event) => {
@@ -824,7 +872,7 @@ function BrowserWindowPane({
                 setScrollPct(nextPct);
                 sendScrollCommand('percent', { percent: nextPct });
               }}
-              className="h-2 w-24 cursor-pointer accent-[#FF3B3B] sm:w-32"
+              className="h-2 w-24 cursor-pointer accent-[#FF3B3B] disabled:cursor-not-allowed disabled:opacity-50 sm:w-32"
             />
             <span className="tabular-nums w-9 text-right text-xs font-medium text-[#A1A1AA]">
               {scrollPct}%

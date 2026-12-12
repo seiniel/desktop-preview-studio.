@@ -6,6 +6,7 @@ import {
   generateDesignDiffWithFailover,
   validateConfiguredModels,
   type ConversationTurnInput,
+  type GeminiClientLike,
   type ReferenceImageInput,
   type VariantPromptInput,
 } from './geminiClient.ts';
@@ -206,11 +207,11 @@ function sanitizeVariantsPayload(raw: unknown): VariantPromptInput[] {
       throw new GeminiBackendError('Identificador de variante inválido (usa A o B).', 400, 'INVALID_VARIANTS');
     }
     const entryFile = typeof rec.entryFile === 'string' && rec.entryFile.trim() ? rec.entryFile.trim() : 'index.html';
-    if (!Array.isArray(rec.files) || rec.files.length === 0) {
+    if (!Array.isArray(rec.files)) {
       throw new GeminiBackendError(
-        `La variante Diseño ${versionId} no contiene archivos de texto editables.`,
+        `Los archivos de Diseño ${versionId} deben enviarse como una lista válida.`,
         400,
-        'EMPTY_VARIANT_FILES',
+        'INVALID_VARIANTS',
       );
     }
 
@@ -236,13 +237,6 @@ function sanitizeVariantsPayload(raw: unknown): VariantPromptInput[] {
       files.push({ path, type, content });
     }
 
-    if (files.length === 0) {
-      throw new GeminiBackendError(
-        `La variante Diseño ${versionId} no tiene archivos de texto editables.`,
-        400,
-        'EMPTY_VARIANT_FILES',
-      );
-    }
     parsed.push({ versionId, entryFile, files });
   }
   return parsed;
@@ -301,7 +295,9 @@ function toProxySafeHttpStatus(status: number, body?: unknown): number {
   return status;
 }
 
-export function createAiDesignRouter(): Router {
+export function createAiDesignRouter(options?: {
+  aiClientOverride?: GeminiClientLike;
+}): Router {
   const router = Router();
 
   router.get('/status', (_req: Request, res: Response) => {
@@ -573,6 +569,7 @@ export function createAiDesignRouter(): Router {
               conversationHistory: history,
               referenceImages,
               webSearchEnabled,
+              aiClientOverride: options?.aiClientOverride,
             });
 
             const updatedQuota = getQuotaSnapshot();

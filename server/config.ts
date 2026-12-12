@@ -325,12 +325,26 @@ export function getServerAiConfig(
 ): ServerAiConfig {
   const isProduction = (env.NODE_ENV ?? '').trim().toLowerCase() === 'production';
 
-  const portRaw = Number(env.PORT ?? '3000');
-  const port = Number.isFinite(portRaw) && portRaw > 0 ? portRaw : 3000;
-
   const hasLocalNginxWrapper = Boolean(
     (env.NGINX_PORT ?? '').trim() || (env.APPLET_ID ?? '').trim(),
   );
+  const nginxPortRaw = Number((env.NGINX_PORT ?? '').trim());
+  const defaultAppPortRaw = Number((env.DEFAULT_APP_PORT ?? '').trim());
+  const portRaw = Number(env.PORT ?? '3000');
+  let port = Number.isFinite(portRaw) && portRaw > 0 ? portRaw : 3000;
+  if (
+    !isProduction &&
+    hasLocalNginxWrapper &&
+    Number.isFinite(nginxPortRaw) &&
+    nginxPortRaw > 0 &&
+    port === nginxPortRaw
+  ) {
+    port =
+      Number.isFinite(defaultAppPortRaw) && defaultAppPortRaw > 0
+        ? defaultAppPortRaw
+        : 3000;
+  }
+
   const explicitBindHost = (env.BIND_HOST ?? '').trim();
   const bindHost =
     explicitBindHost || (hasLocalNginxWrapper ? '127.0.0.1' : '0.0.0.0');

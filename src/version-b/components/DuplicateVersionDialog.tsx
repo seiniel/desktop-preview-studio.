@@ -97,7 +97,9 @@ export function DuplicateVersionDialog({
             <span className="tabular-nums text-[#A1A1AA]">
               {sourceSummary.fileCount > 0
                 ? `${sourceSummary.fileCount} archivos · ${formatBytes(sourceSummary.sizeBytes)}`
-                : 'Plantilla base'}
+                : sourceSummary.isSampleFallback
+                  ? 'Plantilla base'
+                  : 'En blanco (0 archivos)'}
             </span>
           </div>
           <p className="mt-1.5 leading-relaxed">

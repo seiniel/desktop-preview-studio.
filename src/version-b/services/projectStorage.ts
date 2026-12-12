@@ -2,6 +2,7 @@ import type {
   BinaryAssetRef,
   DesignVersion,
   ProjectFile,
+  ProjectSourceKind,
   StoredBlobRecord,
   VersionBChatMessage,
   VersionBProject,
@@ -13,12 +14,14 @@ import {
   STORAGE_LIMIT_BYTES,
   isValidExternalPreviewUrl,
 } from '../../features/preview/externalResourcePolicy';
-import { createSampleVersionFile } from '../../features/preview/samplePreviewDocuments';
 import {
   buildDuplicatedProjectState,
-  cloneProjectFiles,
+  cloneDesignVersion,
 } from '../../features/versions/versionManager';
 import { formatBytes } from '../../utils/sha256';
+
+const MAX_PROJECT_NAME_LENGTH = 80;
+const CONTROL_CHARS_REGEX = /[\u0000-\u001F\u007F]/;
 
 const DB_NAME = 'desktop-preview-studio-b';
 const DB_VERSION = 2;
@@ -181,16 +184,103 @@ function normalizeProject(raw: Partial<VersionBProject>): VersionBProject {
   };
 }
 
+function cloneChatMessages(
+  messages: VersionBChatMessage[],
+): VersionBChatMessage[] {
+  return messages.map((msg) => ({
+    ...msg,
+    ...(msg.attachments
+      ? { attachments: msg.attachments.map((att) => ({ ...att })) }
+      : {}),
+    ...(msg.webSources
+      ? { webSources: msg.webSources.map((src) => ({ ...src })) }
+      : {}),
+    ...(msg.webSearchQueries
+      ? { webSearchQueries: [...msg.webSearchQueries] }
+      : {}),
+  }));
+}
+
+export function validateProjectName(rawName: string): string {
+  if (typeof rawName !== 'string') {
+    throw new Error('El nombre del proyecto no es válido.');
+  }
+  const trimmed = rawName.trim();
+  if (!trimmed) {
+    throw new Error('El nombre del proyecto no puede estar vacío.');
+  }
+  if (CONTROL_CHARS_REGEX.test(trimmed)) {
+    throw new Error(
+      'El nombre del proyecto contiene caracteres de control o saltos de línea no permitidos.',
+    );
+  }
+  if (trimmed.length > MAX_PROJECT_NAME_LENGTH) {
+    throw new Error(
+      `El nombre del proyecto no puede superar los ${MAX_PROJECT_NAME_LENGTH} caracteres.`,
+    );
+  }
+  return trimmed;
+}
+
+export function buildUniqueCopyName(
+  sourceName: string,
+  existingNames: Iterable<string>,
+): string {
+  const existingSet = new Set<string>();
+  for (const name of existingNames) {
+    const clean = typeof name === 'string' ? name.trim().toLocaleLowerCase('es') : '';
+    if (clean) {
+      existingSet.add(clean);
+    }
+  }
+
+  const trimmedSource = sourceName.trim() || 'Proyecto';
+  const copySuffixMatch = /^(.*?)\s*\(copia(?:\s+\d+)?\)$/i.exec(trimmedSource);
+  const baseName =
+    copySuffixMatch && copySuffixMatch[1].trim()
+      ? copySuffixMatch[1].trim()
+      : trimmedSource;
+
+  const formatWithSuffix = (suffix: string): string => {
+    const maxBaseLength = Math.max(1, MAX_PROJECT_NAME_LENGTH - suffix.length);
+    const truncatedBase =
+      baseName.length > maxBaseLength
+        ? baseName.slice(0, maxBaseLength).trimEnd()
+        : baseName;
+    return `${truncatedBase || 'Proyecto'}${suffix}`;
+  };
+
+  if (!copySuffixMatch) {
+    const firstCandidate = formatWithSuffix(' (copia)');
+    if (!existingSet.has(firstCandidate.toLocaleLowerCase('es'))) {
+      return firstCandidate;
+    }
+  }
+
+  let index = 2;
+  while (index < 10_000) {
+    const candidate = formatWithSuffix(` (copia ${index})`);
+    if (!existingSet.has(candidate.toLocaleLowerCase('es'))) {
+      return candidate;
+    }
+    index += 1;
+  }
+
+  return formatWithSuffix(` (copia ${Date.now()})`);
+}
+
 function createInitialMessages(
   projectName: string,
-  kind: 'sample' | 'static' | 'external-url',
+  kind: ProjectSourceKind,
 ): VersionBChatMessage[] {
   const time = new Date().toLocaleTimeString('es-ES', {
     hour: '2-digit',
     minute: '2-digit',
   });
-  let text = `Proyecto «${projectName}» listo en Desktop Preview Studio. Puedes alternar entre Diseño A y Diseño B o registrar instrucciones en este chat.`;
-  if (kind === 'static') {
+  let text = `Proyecto en blanco «${projectName}» creado. Describe directamente en este chat lo que quieres diseñar para generar archivos desde cero en Diseño A o Diseño B, o importa código desde Herramientas si lo prefieres.`;
+  if (kind === 'sample') {
+    text = `Proyecto «${projectName}» listo en Desktop Preview Studio. Puedes alternar entre Diseño A y Diseño B o registrar instrucciones en este chat.`;
+  } else if (kind === 'static') {
     text = `Proyecto estático «${projectName}» importado en IndexedDB con deduplicación SHA-256. Ya puedes inspeccionar su diseño en dimensiones reales de escritorio.`;
   } else if (kind === 'external-url') {
     text = `URL externa cargada en «${projectName}» (modo solo visualización). Las URLs externas no se modifican desde el chat IA y pueden estar sujetas a restricciones X-Frame-Options o CSP del sitio remoto.`;
@@ -403,60 +493,24 @@ export async function getProjectBlobsMap(
 }
 
 export async function createProject(name: string): Promise<VersionBProject> {
-  const trimmed = name.trim();
-  if (!trimmed) {
-    throw new Error('El nombre del proyecto no puede estar vacío.');
-  }
+  const trimmed = validateProjectName(name);
   const now = Date.now();
-  const sampleFileA = createSampleVersionFile('A');
-  const sampleFileB = createSampleVersionFile('B');
   const versions: Record<VersionId, DesignVersion> = {
-    A: {
-      id: 'A',
-      name: 'Diseño A',
-      files: [sampleFileA],
-      entryFile: 'index.html',
-      checkpoints: [
-        {
-          id: `cp-${now}-a`,
-          createdAt: now,
-          summary: 'Base inicial Diseño A',
-          files: cloneProjectFiles([sampleFileA]),
-          entryFile: 'index.html',
-        },
-      ],
-      updatedAt: now,
-    },
-    B: {
-      id: 'B',
-      name: 'Diseño B',
-      files: [sampleFileB],
-      entryFile: 'index.html',
-      checkpoints: [
-        {
-          id: `cp-${now}-b`,
-          createdAt: now,
-          summary: 'Base inicial Diseño B',
-          files: cloneProjectFiles([sampleFileB]),
-          entryFile: 'index.html',
-        },
-      ],
-      updatedAt: now,
-    },
+    A: createEmptyVersion('A', now),
+    B: createEmptyVersion('B', now),
   };
-  const totalSizeBytes = calculateProjectDeduplicatedSize(versions);
   const project: VersionBProject = {
     id: generateProjectId(),
     name: trimmed,
-    sourceKind: 'sample',
+    sourceKind: 'blank',
     createdAt: now,
     updatedAt: now,
     lastOpenedAt: now,
     activeVersion: 'A',
     versions,
-    totalSizeBytes,
+    totalSizeBytes: 0,
     allowedExternalScripts: [],
-    messages: createInitialMessages(trimmed, 'sample'),
+    messages: createInitialMessages(trimmed, 'blank'),
   };
 
   const db = await openDatabase();
@@ -485,10 +539,7 @@ export async function createExternalUrlProject(
   name: string,
   rawUrl: string,
 ): Promise<VersionBProject> {
-  const trimmedName = name.trim();
-  if (!trimmedName) {
-    throw new Error('El nombre del proyecto no puede estar vacío.');
-  }
+  const trimmedName = validateProjectName(name);
   const urlCheck = isValidExternalPreviewUrl(rawUrl);
   if (!urlCheck.valid || !urlCheck.normalized) {
     throw new Error(urlCheck.error ?? 'URL externa inválida.');
@@ -543,10 +594,7 @@ export async function createStaticProject(options: {
   blobs: StoredBlobRecord[];
   entryFile: string;
 }): Promise<VersionBProject> {
-  const trimmedName = options.name.trim();
-  if (!trimmedName) {
-    throw new Error('El nombre del proyecto no puede estar vacío.');
-  }
+  const trimmedName = validateProjectName(options.name);
 
   const now = Date.now();
   const initialCheckpoint: VersionCheckpoint = {
@@ -924,6 +972,176 @@ export async function saveProject(project: VersionBProject): Promise<void> {
     tx.onerror = () => {
       db.close();
       reject(tx.error ?? new Error('No se pudo actualizar el proyecto.'));
+    };
+  });
+}
+
+export async function renameProject(
+  projectId: string,
+  nextName: string,
+): Promise<VersionBProject> {
+  const cleanId = projectId.trim();
+  if (!cleanId) {
+    throw new Error('Identificador de proyecto no válido.');
+  }
+  const validatedName = validateProjectName(nextName);
+
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_PROJECTS, 'readwrite');
+    const projectStore = tx.objectStore(STORE_PROJECTS);
+    const req = projectStore.get(cleanId);
+
+    let updatedProject: VersionBProject | null = null;
+    let operationError: Error | null = null;
+
+    req.onsuccess = () => {
+      const raw = req.result as Partial<VersionBProject> | undefined;
+      if (!raw) {
+        operationError = new Error(
+          'El proyecto seleccionado ya no existe o fue eliminado.',
+        );
+        return;
+      }
+      const normalized = normalizeProject(raw);
+      updatedProject = {
+        ...normalized,
+        name: validatedName,
+        updatedAt: Date.now(),
+      };
+      projectStore.put(updatedProject);
+    };
+
+    req.onerror = () => {
+      operationError =
+        req.error ?? new Error('No se pudo leer el proyecto para renombrarlo.');
+    };
+
+    tx.oncomplete = () => {
+      db.close();
+      if (operationError) {
+        reject(operationError);
+        return;
+      }
+      if (!updatedProject) {
+        reject(new Error('No se pudo completar el renombrado del proyecto.'));
+        return;
+      }
+      resolve(updatedProject);
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(
+        operationError ??
+          tx.error ??
+          new Error('No se pudo guardar el nuevo nombre en IndexedDB.'),
+      );
+    };
+  });
+}
+
+export async function duplicateProject(
+  projectId: string,
+): Promise<VersionBProject> {
+  const cleanId = projectId.trim();
+  if (!cleanId) {
+    throw new Error('Identificador de proyecto no válido.');
+  }
+
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORE_PROJECTS, STORE_BLOBS], 'readwrite');
+    const projectStore = tx.objectStore(STORE_PROJECTS);
+    const blobStore = tx.objectStore(STORE_BLOBS);
+
+    const allProjectsReq = projectStore.getAll();
+    let duplicatedProject: VersionBProject | null = null;
+    let operationError: Error | null = null;
+
+    allProjectsReq.onsuccess = () => {
+      const rawList =
+        (allProjectsReq.result as Array<Partial<VersionBProject>>) ?? [];
+      const rawSource = rawList.find((item) => item.id === cleanId);
+      if (!rawSource) {
+        operationError = new Error(
+          'El proyecto que deseas duplicar ya no existe o fue eliminado.',
+        );
+        return;
+      }
+
+      try {
+        const source = normalizeProject(rawSource);
+        const now = Date.now();
+        let nextId = generateProjectId();
+        while (nextId === source.id) {
+          nextId = generateProjectId();
+        }
+
+        const copyName = buildUniqueCopyName(
+          source.name,
+          rawList
+            .map((p) => p.name)
+            .filter((name): name is string => typeof name === 'string'),
+        );
+
+        const clonedVersions: Record<VersionId, DesignVersion> = {
+          A: cloneDesignVersion(source.versions.A),
+          B: cloneDesignVersion(source.versions.B),
+        };
+        const totalSizeBytes = calculateProjectDeduplicatedSize(clonedVersions);
+        enforceProjectSizeLimit(totalSizeBytes);
+
+        duplicatedProject = {
+          id: nextId,
+          name: copyName,
+          sourceKind: source.sourceKind,
+          ...(source.externalUrl ? { externalUrl: source.externalUrl } : {}),
+          createdAt: now,
+          updatedAt: now,
+          lastOpenedAt: now,
+          activeVersion: source.activeVersion,
+          versions: clonedVersions,
+          totalSizeBytes,
+          allowedExternalScripts: [...source.allowedExternalScripts],
+          messages: cloneChatMessages(source.messages),
+        };
+
+        projectStore.put(duplicatedProject);
+        reconcileBlobRefCountsInTx(projectStore, blobStore);
+      } catch (err) {
+        operationError =
+          err instanceof Error
+            ? err
+            : new Error('No se pudo preparar la duplicación del proyecto.');
+        duplicatedProject = null;
+      }
+    };
+
+    allProjectsReq.onerror = () => {
+      operationError =
+        allProjectsReq.error ??
+        new Error('No se pudieron consultar los proyectos para duplicar.');
+    };
+
+    tx.oncomplete = () => {
+      db.close();
+      if (operationError) {
+        reject(operationError);
+        return;
+      }
+      if (!duplicatedProject) {
+        reject(new Error('No se pudo duplicar el proyecto en IndexedDB.'));
+        return;
+      }
+      resolve(duplicatedProject);
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(
+        operationError ??
+          tx.error ??
+          new Error('Error en la transacción de duplicación en IndexedDB.'),
+      );
     };
   });
 }

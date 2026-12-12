@@ -425,8 +425,9 @@ export function buildDesignAgentPrompt(options: {
     'Puedes responder preguntas técnicas o visuales sobre el proyecto actual, buscar información actualizada en la web cuando esté habilitado y proponer cambios precisos sobre proyectos web estáticos HTML, CSS y JavaScript mediante Unified Diff estándar.',
     'REGLAS OBLIGATORIAS:',
     '0. CONSULTAS Y PREGUNTAS: Si el usuario hace una pregunta, pide buscar información en la web o pide inspeccionar algo (por ejemplo: tamaños de fuente, colores, estructura, documentación o referencias) SIN pedir modificar el código, responde con precisión en `reply`, usa `summary: "Consulta informativa"` y devuelve `patches: []` (array vacío). NO inventes ediciones innecesarias.',
-    '1. EDICIONES: Cuando el usuario pida cambiar, ajustar, añadir o corregir el diseño, usa formato Unified Diff estándar en `diffLines` (una línea real del archivo por cada elemento del array, sin dividir una línea larga en dos elementos).',
+    '1. EDICIONES Y CREACIÓN DESDE CERO: Cuando el usuario pida cambiar, ajustar, añadir, corregir o crear un diseño, usa formato Unified Diff estándar en `diffLines` (una línea real del archivo por cada elemento del array, sin dividir una línea larga en dos elementos).',
     '2. Incluye cabeceras `--- a/<ruta>` y `+++ b/<ruta>` (o `--- /dev/null` al crear, `+++ /dev/null` al eliminar) y hunks compactos `@@ -inicio,cantidad +inicio,cantidad @@` con solo 2 o 3 líneas de contexto alrededor de cada cambio.',
+    '2b. PROYECTOS EN BLANCO (SIN ARCHIVOS): Si una variante tiene 0 archivos, NUNCA digas que faltan archivos ni pidas importar código. Crea directamente los archivos necesarios desde cero usando `--- /dev/null`, `+++ b/<ruta>` y `@@ -0,0 +1,<total_lineas> @@` con todas las líneas nuevas prefijadas por `+`. Crea siempre `index.html` semántico (`<!DOCTYPE html>`, `<html lang="es">`, `<meta charset="UTF-8">`, `<meta name="viewport" content="width=device-width, initial-scale=1.0">`) y añade `styles.css` (enlazado con `<link rel="stylesheet" href="styles.css">`) y `app.js` (enlazado con `<script src="app.js" defer></script>`) cuando corresponda.',
     '3. Cada línea de contexto dentro de un hunk DEBE empezar con exactamente un espacio ` ` seguido del texto exacto original; cada línea eliminada con `-`; cada línea añadida con `+`. No omitas líneas en blanco dentro de los bloques de contexto ni resumas etiquetas.',
     '4. Edita lo mínimo necesario; NO incluyas bloques enormes de contexto sin cambios.',
     '5. Preserva funcionalidad existente (botones, formularios, enlaces, navegación, validaciones y eventos JS) salvo petición explícita.',
@@ -462,16 +463,19 @@ export function buildDesignAgentPrompt(options: {
 
   const variantsBlock = options.variants
     .map((variant) => {
-      const filesText = variant.files
-        .map((file) => {
-          const numbered = file.content
-            .replace(/\r\n/g, '\n')
-            .split('\n')
-            .map((line, idx) => `${idx + 1}: ${line}`)
-            .join('\n');
-          return `### Archivo: ${file.path} (tipo: ${file.type})\n\`\`\`\n${numbered}\n\`\`\``;
-        })
-        .join('\n\n');
+      const filesText =
+        variant.files.length > 0
+          ? variant.files
+              .map((file) => {
+                const numbered = file.content
+                  .replace(/\r\n/g, '\n')
+                  .split('\n')
+                  .map((line, idx) => `${idx + 1}: ${line}`)
+                  .join('\n');
+                return `### Archivo: ${file.path} (tipo: ${file.type})\n\`\`\`\n${numbered}\n\`\`\``;
+              })
+              .join('\n\n')
+          : '(variante en blanco: 0 archivos todavía. Crea los archivos desde cero usando "--- /dev/null" y "+++ b/<ruta>", empezando por "+++ b/index.html")';
       return `## Variante Diseño ${variant.versionId} (entryFile: ${variant.entryFile})\n${filesText}`;
     })
     .join('\n\n---\n\n');
@@ -746,8 +750,8 @@ function verifyPatchesAgainstVariants(
       const newTok = lines[idx].slice(4).trim().split('\t')[0].replace(/^(?:a|b)\//, '');
       idx += 1;
 
-      const isCreate = oldTok === '/dev/null';
-      const isDelete = newTok === '/dev/null';
+      const isCreate = oldTok === '/dev/null' || oldTok === 'dev/null';
+      const isDelete = newTok === '/dev/null' || newTok === 'dev/null';
       const targetPath = isDelete ? oldTok : newTok;
       const sourceLines = fileMap.get(targetPath);
 
@@ -865,6 +869,11 @@ function buildMismatchExcerptHint(
     ).trim();
     const file = variant.files.find((f) => f.path === targetPath);
     if (!file) {
+      if (variant.files.length === 0) {
+        excerpts.push(
+          `La variante ${variant.versionId} está en blanco (0 archivos). Para crear archivos nuevos desde cero DEBES usar "--- /dev/null" y "+++ b/<ruta>" (por ejemplo "+++ b/index.html") con todas las líneas nuevas prefijadas por "+".`,
+        );
+      }
       continue;
     }
     const hunkMatch = /@@\s*-(\d+)(?:,(\d+))?/m.exec(patch.unifiedDiff);

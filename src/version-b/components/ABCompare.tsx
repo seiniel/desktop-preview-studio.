@@ -39,7 +39,9 @@ function CompareColumn({
 }: CompareColumnProps) {
   const statusLabel = summary.isSampleFallback
     ? 'Plantilla base'
-    : `${summary.entryFile} · ${summary.fileCount} arch.`;
+    : summary.isEmpty
+      ? 'En blanco (sin archivos)'
+      : `${summary.entryFile} · ${summary.fileCount} arch.`;
 
   return (
     <section

@@ -69,12 +69,14 @@ import {
   createStaticProject,
   deleteProject,
   duplicateDesignVersion,
+  duplicateProject,
   getLastProjectId,
   getProjectBlobsMap,
   getProjectById,
   importStaticFilesIntoProject,
   listProjects,
   openProject,
+  renameProject,
   restoreVersionCheckpoint,
   saveProject,
   saveVersionCheckpoint,
@@ -395,11 +397,11 @@ export function VersionBApp() {
         applyProjectToEditor(created);
         setScreen('editor');
       } catch (err) {
-        setHomeError(
+        const message =
           err instanceof Error
             ? err.message
-            : 'No se pudo crear el proyecto en IndexedDB.',
-        );
+            : 'No se pudo crear el proyecto en IndexedDB.';
+        throw new Error(message);
       } finally {
         setIsStorageBusy(false);
       }
@@ -435,6 +437,55 @@ export function VersionBApp() {
       }
     },
     [applyProjectToEditor],
+  );
+
+  const handleRenameProject = useCallback(
+    async (projectId: string, nextName: string): Promise<VersionBProject> => {
+      setIsStorageBusy(true);
+      setHomeError(null);
+      try {
+        const updated = await renameProject(projectId, nextName);
+        if (activeProjectRef.current?.id === projectId) {
+          activeProjectRef.current = updated;
+          setActiveProject(updated);
+        }
+        const refreshed = await listProjects();
+        setProjects(refreshed);
+        return updated;
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'No se pudo renombrar el proyecto.';
+        throw new Error(message);
+      } finally {
+        setIsStorageBusy(false);
+      }
+    },
+    [],
+  );
+
+  const handleDuplicateProject = useCallback(
+    async (projectId: string): Promise<VersionBProject> => {
+      setIsStorageBusy(true);
+      setHomeError(null);
+      try {
+        const copy = await duplicateProject(projectId);
+        const refreshed = await listProjects();
+        setProjects(refreshed);
+        return copy;
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'No se pudo duplicar el proyecto.';
+        setHomeError(message);
+        throw new Error(message);
+      } finally {
+        setIsStorageBusy(false);
+      }
+    },
+    [],
   );
 
   const handleDeleteProject = useCallback(async (projectId: string) => {
@@ -653,6 +704,12 @@ export function VersionBApp() {
       return;
     }
     const ver = current.versions[activeVersion];
+    if (ver.files.length === 0 && current.sourceKind !== 'sample') {
+      setApiNotice(
+        `Diseño ${activeVersion} está en blanco y aún no tiene archivos para exportar en ZIP.`,
+      );
+      return;
+    }
     const effectiveVer =
       ver.files.length > 0
         ? ver
@@ -908,10 +965,15 @@ export function VersionBApp() {
 
       const targetIds: VersionId[] =
         target === 'both' ? ['A', 'B'] : [target];
+
       const variantsPayload: AiEditVariantPayload[] = targetIds.map((vId) => {
         const ver = boundProject.versions[vId];
         const rawFiles =
-          ver.files.length > 0 ? ver.files : [createSampleVersionFile(vId)];
+          ver.files.length > 0
+            ? ver.files
+            : boundProject.sourceKind === 'sample'
+              ? [createSampleVersionFile(vId)]
+              : [];
         const textFiles = rawFiles
           .filter((f) => f.type !== 'asset')
           .map((f) => ({
@@ -969,28 +1031,31 @@ export function VersionBApp() {
           return;
         }
 
-        // Materializar archivos si provenían de una muestra legacy sin archivos guardados
-        const normalizedProject: VersionBProject = {
-          ...latestProject,
-          versions: {
-            A:
-              latestProject.versions.A.files.length > 0
-                ? latestProject.versions.A
-                : {
-                    ...latestProject.versions.A,
-                    files: [createSampleVersionFile('A')],
-                    entryFile: 'index.html',
-                  },
-            B:
-              latestProject.versions.B.files.length > 0
-                ? latestProject.versions.B
-                : {
-                    ...latestProject.versions.B,
-                    files: [createSampleVersionFile('B')],
-                    entryFile: 'index.html',
-                  },
-          },
-        };
+        // Materializar archivos únicamente si provenían de una muestra legacy sin archivos guardados
+        const normalizedProject: VersionBProject =
+          latestProject.sourceKind === 'sample'
+            ? {
+                ...latestProject,
+                versions: {
+                  A:
+                    latestProject.versions.A.files.length > 0
+                      ? latestProject.versions.A
+                      : {
+                          ...latestProject.versions.A,
+                          files: [createSampleVersionFile('A')],
+                          entryFile: 'index.html',
+                        },
+                  B:
+                    latestProject.versions.B.files.length > 0
+                      ? latestProject.versions.B
+                      : {
+                          ...latestProject.versions.B,
+                          files: [createSampleVersionFile('B')],
+                          entryFile: 'index.html',
+                        },
+                },
+              }
+            : latestProject;
 
         if (response.patches.length === 0) {
           const notices: string[] = [response.reply];
@@ -1102,27 +1167,30 @@ export function VersionBApp() {
       }
       setIsStorageBusy(true);
       try {
-        const normalizedCurrent: VersionBProject = {
-          ...current,
-          versions: {
-            A:
-              current.versions.A.files.length > 0
-                ? current.versions.A
-                : {
-                    ...current.versions.A,
-                    files: [createSampleVersionFile('A')],
-                    entryFile: 'index.html',
-                  },
-            B:
-              current.versions.B.files.length > 0
-                ? current.versions.B
-                : {
-                    ...current.versions.B,
-                    files: [createSampleVersionFile('B')],
-                    entryFile: 'index.html',
-                  },
-          },
-        };
+        const normalizedCurrent: VersionBProject =
+          current.sourceKind === 'sample'
+            ? {
+                ...current,
+                versions: {
+                  A:
+                    current.versions.A.files.length > 0
+                      ? current.versions.A
+                      : {
+                          ...current.versions.A,
+                          files: [createSampleVersionFile('A')],
+                          entryFile: 'index.html',
+                        },
+                  B:
+                    current.versions.B.files.length > 0
+                      ? current.versions.B
+                      : {
+                          ...current.versions.B,
+                          files: [createSampleVersionFile('B')],
+                          entryFile: 'index.html',
+                        },
+                },
+              }
+            : current;
 
         const committed = buildCommittedProjectFromPreparedPatches({
           project: normalizedCurrent,
@@ -1326,6 +1394,8 @@ export function VersionBApp() {
           onDismissError={() => setHomeError(null)}
           onCreateProject={handleCreateProject}
           onOpenProject={handleOpenProject}
+          onRenameProject={handleRenameProject}
+          onDuplicateProject={handleDuplicateProject}
           onDeleteProject={handleDeleteProject}
           onOpenImportModal={() => setHomeImportOpen(true)}
         />
@@ -1450,7 +1520,11 @@ export function VersionBApp() {
               isDesktop && activeProject?.sourceKind !== 'external-url'
             }
             allowDuplicate={activeProject?.sourceKind !== 'external-url'}
-            allowExport={activeProject?.sourceKind !== 'external-url'}
+            allowExport={
+              activeProject?.sourceKind !== 'external-url' &&
+              (activeProject?.sourceKind === 'sample' ||
+                (activeProject?.versions[activeVersion].files.length ?? 0) > 0)
+            }
             compact={!isDesktop}
             hideFullscreenControls
             checkpointsCount={
@@ -1662,6 +1736,7 @@ export function VersionBApp() {
             onRequestDuplicate={(src, dst) =>
               setDuplicateRequest({ source: src, target: dst })
             }
+            onOpenImport={() => setEditorImportOpen(true)}
           />
         </main>
       </div>

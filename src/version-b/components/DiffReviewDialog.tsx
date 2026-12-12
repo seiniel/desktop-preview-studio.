@@ -142,7 +142,9 @@ export function DiffReviewDialog({
               <p>
                 Archivos enviados al backend:{' '}
                 <span className="text-[#E4E4E7]">
-                  {response.sentFiles.join(', ')}
+                  {response.sentFiles.length > 0
+                    ? response.sentFiles.join(', ')
+                    : 'Proyecto en blanco (creación desde cero)'}
                 </span>
               </p>
               <p className="tabular-nums">

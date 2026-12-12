@@ -13,12 +13,16 @@ import {
   validateDeploymentStoragePolicy,
   type ServerAiConfig,
 } from './server/config.ts';
+import type { GeminiClientLike } from './server/geminiClient.ts';
 import { initializeRateLimiterPersistence } from './server/rateLimiter.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export function createBaseExpressApp(cfg: ServerAiConfig): Express {
+export function createBaseExpressApp(
+  cfg: ServerAiConfig,
+  options?: { aiClientOverride?: GeminiClientLike },
+): Express {
   const app = express();
 
   if (cfg.trustProxyDisabled || !cfg.trustedProxyMatcher) {
@@ -60,7 +64,7 @@ export function createBaseExpressApp(cfg: ServerAiConfig): Express {
     },
   );
 
-  app.use('/api/ai', createAiDesignRouter());
+  app.use('/api/ai', createAiDesignRouter(options));
 
   app.use('/api', (_req, res) => {
     res.status(404).json({

@@ -45,7 +45,13 @@ function stripDiffCodeFences(raw: string): string {
 
 function parseHeaderPath(rawToken: string): string | null {
   const clean = rawToken.trim().split('\t')[0]?.trim() ?? '';
-  if (!clean || clean === '/dev/null') {
+  if (
+    !clean ||
+    clean === '/dev/null' ||
+    clean === 'dev/null' ||
+    clean === 'a/dev/null' ||
+    clean === 'b/dev/null'
+  ) {
     return null;
   }
   const withoutGitPrefix = clean.replace(/^(?:a|b)\//, '');

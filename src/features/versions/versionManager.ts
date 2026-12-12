@@ -22,10 +22,28 @@ export interface VersionSummaryInfo {
   updatedAt: number;
   isExternalReadOnly: boolean;
   isSampleFallback: boolean;
+  isEmpty: boolean;
 }
 
 export function cloneProjectFiles(files: ProjectFile[]): ProjectFile[] {
   return files.map((file) => ({ ...file }));
+}
+
+export function cloneVersionCheckpoints(
+  checkpoints: VersionCheckpoint[],
+): VersionCheckpoint[] {
+  return checkpoints.map((cp) => ({
+    ...cp,
+    files: cloneProjectFiles(cp.files),
+  }));
+}
+
+export function cloneDesignVersion(version: DesignVersion): DesignVersion {
+  return {
+    ...version,
+    files: cloneProjectFiles(version.files),
+    checkpoints: cloneVersionCheckpoints(version.checkpoints),
+  };
 }
 
 export function appendVersionCheckpointFifo(
@@ -90,7 +108,8 @@ export function getVersionSummary(
       sizeBytes: 0,
       updatedAt: 0,
       isExternalReadOnly: false,
-      isSampleFallback: true,
+      isSampleFallback: false,
+      isEmpty: true,
     };
   }
 
@@ -99,6 +118,10 @@ export function getVersionSummary(
   const isSampleFallback =
     !isExternalReadOnly &&
     project.sourceKind === 'sample' &&
+    ver.files.length === 0;
+  const isEmpty =
+    !isExternalReadOnly &&
+    !isSampleFallback &&
     ver.files.length === 0;
 
   let textBytes = 0;
@@ -127,6 +150,7 @@ export function getVersionSummary(
     updatedAt: ver.updatedAt,
     isExternalReadOnly,
     isSampleFallback,
+    isEmpty,
   };
 }
 
@@ -152,14 +176,19 @@ export function buildDuplicatedProjectState(options: {
   const rawSource = project.versions[sourceVersion];
   const rawTarget = project.versions[targetVersion];
 
-  // Materializar archivos si la variante origen proviene de un proyecto base sin archivos guardados
+  // Solo materializar plantilla heredada si el proyecto origen es legacy 'sample'
+  const shouldMaterializeLegacySample =
+    project.sourceKind === 'sample' && rawSource.files.length === 0;
+
   const sourceFiles =
     rawSource.files.length > 0
       ? cloneProjectFiles(rawSource.files)
-      : [createSampleVersionFile(sourceVersion)];
+      : shouldMaterializeLegacySample
+        ? [createSampleVersionFile(sourceVersion)]
+        : [];
 
   const sourceVersionNormalized: DesignVersion =
-    rawSource.files.length > 0
+    rawSource.files.length > 0 || !shouldMaterializeLegacySample
       ? {
           ...rawSource,
           files: sourceFiles,
@@ -182,7 +211,7 @@ export function buildDuplicatedProjectState(options: {
   const targetEntryFile = rawSource.entryFile || 'index.html';
 
   // Conservar copia de seguridad previa del destino si tenía contenido aún no guardado en checkpoint
-  let targetCheckpoints = rawTarget.checkpoints;
+  let targetCheckpoints = cloneVersionCheckpoints(rawTarget.checkpoints);
   if (rawTarget.files.length > 0 && targetCheckpoints.length === 0) {
     targetCheckpoints = appendVersionCheckpointFifo(targetCheckpoints, {
       id: `cp-${now - 1}-${targetVersion.toLowerCase()}`,
@@ -218,7 +247,10 @@ export function buildDuplicatedProjectState(options: {
     ...rawTarget,
     files: clonedTargetFiles,
     entryFile: targetEntryFile,
-    checkpoints: appendVersionCheckpointFifo(targetCheckpoints, nextCheckpoint),
+    checkpoints:
+      clonedTargetFiles.length > 0 || targetCheckpoints.length > 0
+        ? appendVersionCheckpointFifo(targetCheckpoints, nextCheckpoint)
+        : [],
     updatedAt: now,
   };
 
@@ -235,9 +267,16 @@ export function buildDuplicatedProjectState(options: {
     );
   }
 
+  const nextSourceKind =
+    project.sourceKind === 'sample'
+      ? 'sample'
+      : project.sourceKind === 'blank' && sourceFiles.length === 0
+        ? 'blank'
+        : 'static';
+
   return {
     ...project,
-    sourceKind: project.sourceKind === 'sample' ? 'sample' : 'static',
+    sourceKind: nextSourceKind,
     activeVersion: targetVersion,
     versions: nextVersions,
     totalSizeBytes,
