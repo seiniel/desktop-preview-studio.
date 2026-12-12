@@ -144,6 +144,11 @@ export function createAuthController(options: AuthControllerOptions): AuthContro
       if (session.expiresAt <= currentTime) sessions.delete(sessionId);
     }
 
+    if (!loginAttempts.has(ip) && loginAttempts.size >= MAX_TRACKED_LOGIN_IPS) {
+      res.status(429).json({ error: 'Servicio de acceso temporalmente ocupado. Inténtalo más tarde.', code: 'LOGIN_CAPACITY_EXCEEDED' });
+      return;
+    }
+
     const state = loginAttempts.get(ip) ?? { timestamps: [] };
     state.timestamps = state.timestamps.filter((timestamp) => timestamp > cutoff);
     if (state.timestamps.length >= LOGIN_MAX_ATTEMPTS) {
@@ -169,10 +174,6 @@ export function createAuthController(options: AuthControllerOptions): AuthContro
     const passwordMatches = crypto.timingSafeEqual(suppliedHash, expectedPasswordHash);
     if (!passwordMatches) {
       state.timestamps.push(currentTime);
-      if (!loginAttempts.has(ip) && loginAttempts.size >= MAX_TRACKED_LOGIN_IPS) {
-        res.status(429).json({ error: 'Servicio de acceso temporalmente ocupado. Inténtalo más tarde.', code: 'LOGIN_CAPACITY_EXCEEDED' });
-        return;
-      }
       loginAttempts.set(ip, state);
       res.status(401).json({ error: 'Contraseña incorrecta.', code: 'INVALID_CREDENTIALS' });
       return;
