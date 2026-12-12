@@ -787,7 +787,7 @@ test('Proyecto en blanco: superficie #FFFFFF pura, creación desde cero con IA, 
       // 6. Solicitar una modificación posterior y verificar que actualiza los archivos y el preview
       const followUpResp = await fetch(`${baseUrl}/api/ai/edit`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           requestId: 'req-blank-hero-followup-002',
           instruction:
@@ -856,7 +856,7 @@ test('Proyecto en blanco: superficie #FFFFFF pura, creación desde cero con IA, 
       // 7. Regresiones de seguridad y proyectos existentes
       const extBlockedResp = await fetch(`${baseUrl}/api/ai/edit`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           requestId: 'req-external-readonly-003',
           instruction: 'Cambia el título',
@@ -870,7 +870,7 @@ test('Proyecto en blanco: superficie #FFFFFF pura, creación desde cero con IA, 
 
       const traversalResp = await fetch(`${baseUrl}/api/ai/edit`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           requestId: 'req-unsafe-path-004',
           instruction: 'Lee este archivo',
