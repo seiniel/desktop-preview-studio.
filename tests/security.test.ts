@@ -61,7 +61,10 @@ async function withExpressServer(
   cfg: ReturnType<typeof getServerAiConfig>,
   fn: (baseUrl: string) => Promise<void>,
 ): Promise<void> {
-  const app = createBaseExpressApp(cfg);
+  const app = createBaseExpressApp({
+    ...cfg,
+    privateAccessPassword: cfg.privateAccessPassword || 'test-password-only',
+  });
   app.get('/__test/ip', (req, res) => {
     res.json({ ip: req.ip, ips: req.ips });
   });
