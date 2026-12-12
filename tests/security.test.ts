@@ -218,6 +218,7 @@ test('Hallazgo 3: valida CIDRs específicos, rechaza redes privadas amplias o sa
   const disabledCfg = getServerAiConfig({
     NODE_ENV: 'development',
     TRUST_PROXY_DISABLED: 'true',
+    DPS_ACCESS_PASSWORD: 'test-password-only',
   });
   await withExpressServer(disabledCfg, async (baseUrl) => {
     const resp = await fetch(`${baseUrl}/__test/ip`, {
