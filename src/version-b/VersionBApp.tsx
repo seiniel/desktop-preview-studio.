@@ -28,6 +28,7 @@ import {
   requestAiDesignEdit,
   validateAiModelsAvailability,
   setAiAuthCsrfToken,
+  logoutAiAccess,
   type AiBackendStatusResponse,
   type AiEditVariantPayload,
   type ModelValidationResult,
@@ -1818,6 +1819,7 @@ export function VersionBApp() {
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -1876,6 +1878,20 @@ export function VersionBApp() {
     }
   };
 
+  const handleLogout = async () => {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    setAuthError(null);
+    try {
+      await logoutAiAccess();
+      setAuthState('login');
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'No se pudo cerrar la sesión.');
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
+
   if (authState === 'checking') {
     return <main className="flex min-h-screen items-center justify-center bg-[#080808] text-[#F5F5F5]" aria-live="polite">Comprobando acceso seguro…</main>;
   }
@@ -1905,5 +1921,23 @@ export function VersionBApp() {
     );
   }
 
-  return <VersionBAppContent />;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => void handleLogout()}
+        disabled={isLoggingOut}
+        className="fixed right-3 top-3 z-[10000] rounded-lg border border-[#3A3A42] bg-[#111114] px-3 py-2 text-xs font-medium text-[#F5F5F5] shadow-lg hover:bg-[#222228] disabled:opacity-50"
+        aria-label="Cerrar sesión"
+      >
+        {isLoggingOut ? 'Cerrando…' : 'Cerrar sesión'}
+      </button>
+      {authError && (
+        <p role="alert" className="fixed right-3 top-14 z-[10000] max-w-xs rounded-lg bg-[#3A1515] px-3 py-2 text-xs text-red-200">
+          {authError}
+        </p>
+      )}
+      <VersionBAppContent />
+    </>
+  );
 }
