@@ -425,3 +425,21 @@ export async function requestAiDesignEdit(
     'STARTING_SERVER_WARMUP',
   );
 }
+
+
+export async function logoutAiAccess(): Promise<void> {
+  const response = await fetch('/api/auth/logout', {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: { Accept: 'application/json', ...getAuthHeaders() },
+  });
+  if (!response.ok) {
+    throw new AiApiClientError(
+      'No se pudo cerrar la sesión. Inténtalo de nuevo.',
+      response.status,
+      'LOGOUT_FAILED',
+    );
+  }
+  setAiAuthCsrfToken(null);
+}
