@@ -440,12 +440,13 @@ function withMockBrowserGlobals() {
 
 async function withExpressAiServer(
   aiClientOverride: GeminiClientLike,
-  fn: (baseUrl: string) => Promise<void>,
+  fn: (baseUrl: string, authHeaders: Record<string, string>) => Promise<void>,
 ): Promise<void> {
   const cfg = getServerAiConfig({
     NODE_ENV: 'development',
     GEMINI_API_KEY: 'test-key-local-only',
     TRUST_PROXY_DISABLED: 'true',
+    DPS_ACCESS_PASSWORD: 'test-password-only',
   });
   const app = createBaseExpressApp(cfg, { aiClientOverride });
   const server = http.createServer(app);
@@ -456,7 +457,24 @@ async function withExpressAiServer(
   assert.ok(addr && typeof addr === 'object');
   const baseUrl = `http://127.0.0.1:${addr.port}`;
   try {
-    await fn(baseUrl);
+    const loginResponse = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: baseUrl,
+      },
+      body: JSON.stringify({ password: 'test-password-only' }),
+    });
+    assert.equal(loginResponse.status, 200);
+    const loginData = await loginResponse.json() as { csrfToken: string };
+    const cookie = loginResponse.headers.get('set-cookie')?.split(';', 1)[0];
+    assert.ok(cookie);
+    const authHeaders = {
+      Cookie: cookie,
+      Origin: baseUrl,
+      'X-CSRF-Token': loginData.csrfToken,
+    };
+    await fn(baseUrl, authHeaders);
   } finally {
     await new Promise<void>((resolve, reject) => {
       server.close((err) => (err ? reject(err) : resolve()));
@@ -660,11 +678,11 @@ test('Proyecto en blanco: superficie #FFFFFF pura, creación desde cero con IA, 
       },
     };
 
-    await withExpressAiServer(mockGeminiClient, async (baseUrl) => {
+    await withExpressAiServer(mockGeminiClient, async (baseUrl, authHeaders) => {
       // 3a. Solicitud inicial sobre proyecto completamente en blanco (0 archivos)
       const createResp = await fetch(`${baseUrl}/api/ai/edit`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           requestId: 'req-blank-hero-001',
           instruction: 'Crea una sección héroe con un título y un botón',
