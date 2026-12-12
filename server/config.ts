@@ -21,6 +21,7 @@ export interface ServerAiConfig {
   port: number;
   bindHost: string;
   geminiApiKey: string;
+  privateAccessPassword: string;
   configuredModels: string[];
   misconfiguredModelVars: string[];
   suggestedAlternativeModels: string[];
@@ -444,6 +445,7 @@ export function getServerAiConfig(
     port,
     bindHost,
     geminiApiKey: (env.GEMINI_API_KEY ?? '').trim(),
+    privateAccessPassword: (env.DPS_ACCESS_PASSWORD ?? '').trim(),
     configuredModels: uniqueModels([primary, fallback1, resolvedFallback2]),
     misconfiguredModelVars,
     suggestedAlternativeModels: [
