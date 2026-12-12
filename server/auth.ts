@@ -1,10 +1,15 @@
 import crypto from 'node:crypto';
+import { promisify } from 'node:util';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 
 const SESSION_COOKIE_NAME = 'dps_session';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 5;
+const MAX_PASSWORD_BYTES = 1024;
+const MAX_TRACKED_LOGIN_IPS = 10_000;
+const MAX_ACTIVE_SESSIONS = 50_000;
+const scryptAsync = promisify(crypto.scrypt);
 
 interface AuthSession {
   expiresAt: number;
@@ -32,7 +37,11 @@ function getCookieValue(req: Request, name: string): string | null {
     const separator = part.indexOf('=');
     if (separator < 0) continue;
     if (part.slice(0, separator).trim() !== name) continue;
-    return decodeURIComponent(part.slice(separator + 1).trim());
+    try {
+      return decodeURIComponent(part.slice(separator + 1).trim());
+    } catch {
+      return null;
+    }
   }
   return null;
 }
@@ -60,6 +69,7 @@ export function createAuthController(options: AuthControllerOptions): AuthContro
   const loginAttempts = new Map<string, LoginAttemptState>();
   const now = options.now ?? Date.now;
   const passwordSalt = crypto.randomBytes(16);
+  // Derive the configured secret once at startup; login derivation is asynchronous.
   const expectedPasswordHash = crypto.scryptSync(
     options.accessPassword,
     passwordSalt,
@@ -114,15 +124,26 @@ export function createAuthController(options: AuthControllerOptions): AuthContro
     });
   });
 
-  router.post('/login', (req, res) => {
+  router.post('/login', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!isSameOriginRequest(req)) {
       res.status(403).json({ error: 'Origen no permitido.', code: 'CSRF_ORIGIN_REJECTED' });
       return;
     }
 
+    const currentTime = now();
     const ip = req.ip || 'unknown';
-    const cutoff = now() - LOGIN_WINDOW_MS;
+    const cutoff = currentTime - LOGIN_WINDOW_MS;
+
+    // Bound memory use and remove stale entries opportunistically.
+    for (const [trackedIp, trackedState] of loginAttempts) {
+      trackedState.timestamps = trackedState.timestamps.filter((timestamp) => timestamp > cutoff);
+      if (trackedState.timestamps.length === 0) loginAttempts.delete(trackedIp);
+    }
+    for (const [sessionId, session] of sessions) {
+      if (session.expiresAt <= currentTime) sessions.delete(sessionId);
+    }
+
     const state = loginAttempts.get(ip) ?? { timestamps: [] };
     state.timestamps = state.timestamps.filter((timestamp) => timestamp > cutoff);
     if (state.timestamps.length >= LOGIN_MAX_ATTEMPTS) {
@@ -133,16 +154,35 @@ export function createAuthController(options: AuthControllerOptions): AuthContro
 
     const suppliedPassword =
       typeof req.body?.password === 'string' ? req.body.password : '';
-    const suppliedHash = crypto.scryptSync(suppliedPassword, passwordSalt, 64);
+    if (!suppliedPassword || Buffer.byteLength(suppliedPassword, 'utf8') > MAX_PASSWORD_BYTES) {
+      res.status(400).json({ error: 'La contraseña no es válida.', code: 'INVALID_PASSWORD_INPUT' });
+      return;
+    }
+
+    let suppliedHash: Buffer;
+    try {
+      suppliedHash = await scryptAsync(suppliedPassword, passwordSalt, 64) as Buffer;
+    } catch {
+      res.status(503).json({ error: 'No se pudo verificar el acceso temporalmente.', code: 'AUTH_CRYPTO_UNAVAILABLE' });
+      return;
+    }
     const passwordMatches = crypto.timingSafeEqual(suppliedHash, expectedPasswordHash);
     if (!passwordMatches) {
-      state.timestamps.push(now());
+      state.timestamps.push(currentTime);
+      if (!loginAttempts.has(ip) && loginAttempts.size >= MAX_TRACKED_LOGIN_IPS) {
+        res.status(429).json({ error: 'Servicio de acceso temporalmente ocupado. Inténtalo más tarde.', code: 'LOGIN_CAPACITY_EXCEEDED' });
+        return;
+      }
       loginAttempts.set(ip, state);
       res.status(401).json({ error: 'Contraseña incorrecta.', code: 'INVALID_CREDENTIALS' });
       return;
     }
 
     loginAttempts.delete(ip);
+    if (sessions.size >= MAX_ACTIVE_SESSIONS) {
+      res.status(503).json({ error: 'No se pueden crear más sesiones temporalmente.', code: 'SESSION_CAPACITY_EXCEEDED' });
+      return;
+    }
     const sessionId = crypto.randomBytes(32).toString('base64url');
     const csrfToken = crypto.randomBytes(32).toString('base64url');
     sessions.set(sessionId, { expiresAt: now() + SESSION_TTL_MS, csrfToken });
