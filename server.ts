@@ -8,6 +8,7 @@ import express, {
   type Response,
 } from 'express';
 import { createAiDesignRouter } from './server/aiDesignRoutes.ts';
+import { createAuthController } from './server/auth.ts';
 import {
   getServerAiConfig,
   validateDeploymentStoragePolicy,
@@ -24,6 +25,14 @@ export function createBaseExpressApp(
   options?: { aiClientOverride?: GeminiClientLike },
 ): Express {
   const app = express();
+
+  if (!cfg.privateAccessPassword) {
+    throw new Error('DPS_ACCESS_PASSWORD es obligatorio para iniciar Desktop Preview Studio.');
+  }
+  const auth = createAuthController({
+    accessPassword: cfg.privateAccessPassword,
+    isProduction: cfg.isProduction,
+  });
 
   if (cfg.trustProxyDisabled || !cfg.trustedProxyMatcher) {
     app.set('trust proxy', false);
@@ -64,7 +73,8 @@ export function createBaseExpressApp(
     },
   );
 
-  app.use('/api/ai', createAiDesignRouter(options));
+  app.use('/api/auth', auth.router);
+  app.use('/api/ai', auth.requireSession, createAiDesignRouter(options));
 
   app.use('/api', (_req, res) => {
     res.status(404).json({
@@ -76,12 +86,9 @@ export function createBaseExpressApp(
   app.use(
     '/api',
     (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-      const message =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Error interno inesperado en el servidor API.';
+      console.error('Error interno en API:', err);
       res.status(500).json({
-        error: message,
+        error: 'Error interno inesperado en el servidor API.',
         code: 'INTERNAL_SERVER_ERROR',
       });
     },
