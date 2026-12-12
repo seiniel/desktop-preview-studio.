@@ -164,6 +164,10 @@ export function createAuthController(options: AuthControllerOptions): AuthContro
       return;
     }
 
+    // Reserve the attempt before expensive hashing so concurrent requests cannot bypass the limit.
+    state.timestamps.push(currentTime);
+    loginAttempts.set(ip, state);
+
     let suppliedHash: Buffer;
     try {
       suppliedHash = await scryptAsync(suppliedPassword, passwordSalt, 64) as Buffer;
@@ -173,8 +177,6 @@ export function createAuthController(options: AuthControllerOptions): AuthContro
     }
     const passwordMatches = crypto.timingSafeEqual(suppliedHash, expectedPasswordHash);
     if (!passwordMatches) {
-      state.timestamps.push(currentTime);
-      loginAttempts.set(ip, state);
       res.status(401).json({ error: 'Contraseña incorrecta.', code: 'INVALID_CREDENTIALS' });
       return;
     }
