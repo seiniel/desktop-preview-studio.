@@ -26,6 +26,7 @@ import {
   fetchAiBackendStatus,
   requestAiDesignEdit,
   validateAiModelsAvailability,
+  setAiAuthCsrfToken,
   type AiBackendStatusResponse,
   type AiEditVariantPayload,
   type ModelValidationResult,
@@ -97,7 +98,7 @@ function detectViewportLayout(): ResolvedLayout {
   return w > h ? 'mobile-landscape' : 'mobile-portrait';
 }
 
-export function VersionBApp() {
+function VersionBAppContent() {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const splitRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef<boolean>(false);
@@ -1808,4 +1809,100 @@ export function VersionBApp() {
       )}
     </div>
   );
+}
+
+
+export function VersionBApp() {
+  const [authState, setAuthState] = useState<'checking' | 'login' | 'authenticated'>('checking');
+  const [password, setPassword] = useState('');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/session', {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('No se pudo comprobar la sesión.');
+        return response.json() as Promise<{ authenticated: boolean; csrfToken: string | null }>;
+      })
+      .then((session) => {
+        if (!active) return;
+        if (session.authenticated && session.csrfToken) {
+          setAiAuthCsrfToken(session.csrfToken);
+          setAuthState('authenticated');
+        } else {
+          setAuthState('login');
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setAuthError('No se pudo conectar con el servidor. Recarga la página e inténtalo de nuevo.');
+          setAuthState('login');
+        }
+      });
+    return () => { active = false; };
+  }, []);
+
+  const handleLogin = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!password || isSubmitting) return;
+    setIsSubmitting(true);
+    setAuthError(null);
+    try {
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ password }),
+      });
+      const result = await response.json() as { authenticated?: boolean; csrfToken?: string; error?: string };
+      if (!response.ok || !result.authenticated || !result.csrfToken) {
+        throw new Error(result.error || 'No se pudo iniciar sesión.');
+      }
+      setAiAuthCsrfToken(result.csrfToken);
+      setPassword('');
+      setAuthState('authenticated');
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Error de autenticación.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  if (authState === 'checking') {
+    return <main className="flex min-h-screen items-center justify-center bg-[#080808] text-[#F5F5F5]" aria-live="polite">Comprobando acceso seguro…</main>;
+  }
+
+  if (authState === 'login') {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#080808] px-4 text-[#F5F5F5]">
+        <form onSubmit={handleLogin} className="w-full max-w-sm rounded-2xl border border-[#29292F] bg-[#111114] p-6 shadow-2xl">
+          <h1 className="text-xl font-semibold">Desktop Preview Studio</h1>
+          <p className="mt-2 text-sm text-[#A1A1AA]">Introduce la contraseña privada para continuar.</p>
+          <label htmlFor="dps-access-password" className="mt-6 block text-sm font-medium">Contraseña de acceso</label>
+          <input
+            id="dps-access-password"
+            type="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            className="mt-2 min-h-11 w-full rounded-lg border border-[#3A3A42] bg-[#09090B] px-3 text-sm outline-none focus:border-[#FF3B3B] focus:ring-2 focus:ring-[#FF3B3B]/30"
+          />
+          {authError && <p role="alert" className="mt-3 text-sm text-red-400">{authError}</p>}
+          <button type="submit" disabled={isSubmitting || !password} className="mt-5 min-h-11 w-full rounded-lg bg-[#FF3B3B] px-4 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">
+            {isSubmitting ? 'Verificando…' : 'Entrar'}
+          </button>
+        </form>
+      </main>
+    );
+  }
+
+  return <VersionBAppContent />;
 }
