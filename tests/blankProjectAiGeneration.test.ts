@@ -700,7 +700,12 @@ test('Proyecto en blanco: superficie #FFFFFF pura, creación desde cero con IA, 
           webSearchEnabled: false,
         }),
       });
-      assert.equal(createResp.status, 200);
+      const createResponseBody = await createResp.clone().text();
+      assert.equal(
+        createResp.status,
+        200,
+        `La creación desde un proyecto en blanco falló: HTTP ${createResp.status}. Respuesta: ${createResponseBody}`,
+      );
       const createData = (await createResp.json()) as {
         reply: string;
         summary: string;
