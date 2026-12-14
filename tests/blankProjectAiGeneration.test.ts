@@ -903,7 +903,52 @@ test('Proyecto en blanco: superficie #FFFFFF pura, creación desde cero con IA, 
           ],
         }),
       });
+
       assert.equal(traversalResp.status, 400);
+
+      const invalidPayloads = [
+        {
+          requestId: 'req-unsafe-entry-005',
+          variants: [{ versionId: 'A', entryFile: '../outside.html', files: [] }],
+        },
+        {
+          requestId: 'req-duplicate-file-006',
+          variants: [{
+            versionId: 'A',
+            entryFile: 'index.html',
+            files: [
+              { path: 'index.html', type: 'html', content: '<h1>A</h1>' },
+              { path: 'INDEX.html', type: 'html', content: '<h1>B</h1>' },
+            ],
+          }],
+        },
+        {
+          requestId: 'req-duplicate-version-007',
+          variants: [
+            { versionId: 'A', entryFile: 'index.html', files: [] },
+            { versionId: 'A', entryFile: 'index.html', files: [] },
+          ],
+        },
+      ];
+
+      for (const invalidPayload of invalidPayloads) {
+        const invalidResp = await fetch(`${baseUrl}/api/ai/edit`, {
+          method: 'POST',
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...invalidPayload,
+            instruction: 'Validación de seguridad',
+            targetVersion: 'A',
+            bothConfirmed: false,
+            sourceKind: 'static',
+          }),
+        });
+        assert.equal(
+          invalidResp.status,
+          400,
+          `Se esperaba rechazar ${invalidPayload.requestId}`,
+        );
+      }
     });
 
     // Verificar compatibilidad con operaciones de proyectos existentes (estático, renombrar, duplicar, URL externa)
