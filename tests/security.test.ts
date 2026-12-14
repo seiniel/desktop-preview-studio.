@@ -451,8 +451,27 @@ test('Persistencia atómica: fallo de escritura activa bloqueo 503 fail-closed y
       TRUST_PROXY_DISABLED: 'true',
     });
     await withExpressServer(cfg, async (baseUrl) => {
+      // Authenticate first: /api/ai is intentionally protected by requireSession.
+      const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: baseUrl,
+        },
+        body: JSON.stringify({ password: 'test-password-only' }),
+      });
+      assert.equal(loginRes.status, 200, 'El login de prueba debe crear una sesión válida.');
+      const loginData = (await loginRes.json()) as { csrfToken: string };
+      const sessionCookie = loginRes.headers.get('set-cookie')?.split(';', 1)[0];
+      assert.ok(sessionCookie, 'El login debe devolver la cookie de sesión.');
+
       const validateRes = await fetch(`${baseUrl}/api/ai/models/validate`, {
         method: 'POST',
+        headers: {
+          Cookie: sessionCookie,
+          Origin: baseUrl,
+          'X-CSRF-Token': loginData.csrfToken,
+        },
       });
       assert.equal(validateRes.status, 503);
       const valBody = (await validateRes.json()) as { code: string };
