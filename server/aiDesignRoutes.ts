@@ -173,18 +173,33 @@ function sanitizeReferenceImages(raw: unknown): ReferenceImageInput[] {
   return sanitized;
 }
 
-function isSafeRelativeProjectPath(rawPath: string): boolean {
+function normalizeSafeProjectPath(rawPath: string): string | null {
   const normalized = rawPath.replace(/\\/g, '/').trim();
   if (
     !normalized ||
     normalized.startsWith('/') ||
     normalized.includes('\0') ||
+    /[\u0001-\u001f\u007f]/.test(normalized) ||
+    normalized.includes(':') ||
     normalized.toLowerCase().endsWith('.zip')
   ) {
-    return false;
+    return null;
   }
   const parts = normalized.split('/');
-  return parts.every((seg) => seg !== '' && seg !== '.' && seg !== '..');
+  if (parts.some((segment) =>
+    !segment ||
+    segment === '.' ||
+    segment === '..' ||
+    segment.endsWith('.') ||
+    segment.endsWith(' ')
+  )) {
+    return null;
+  }
+  return parts.join('/');
+}
+
+function isSafeRelativeProjectPath(rawPath: string): boolean {
+  return normalizeSafeProjectPath(rawPath) !== null;
 }
 
 function sanitizeVariantsPayload(raw: unknown): VariantPromptInput[] {
@@ -197,16 +212,33 @@ function sanitizeVariantsPayload(raw: unknown): VariantPromptInput[] {
   }
 
   const parsed: VariantPromptInput[] = [];
+  const seenVersions = new Set<string>();
   for (const item of raw) {
-    if (!item || typeof item !== 'object') {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
       throw new GeminiBackendError('Formato de variante inválido.', 400, 'INVALID_VARIANTS');
     }
     const rec = item as Record<string, unknown>;
     const versionId = rec.versionId === 'A' || rec.versionId === 'B' ? rec.versionId : null;
-    if (!versionId) {
-      throw new GeminiBackendError('Identificador de variante inválido (usa A o B).', 400, 'INVALID_VARIANTS');
+    if (!versionId || seenVersions.has(versionId)) {
+      throw new GeminiBackendError(
+        'Identificador de variante inválido o duplicado (usa A y/o B una sola vez).',
+        400,
+        'INVALID_VARIANTS',
+      );
     }
-    const entryFile = typeof rec.entryFile === 'string' && rec.entryFile.trim() ? rec.entryFile.trim() : 'index.html';
+    seenVersions.add(versionId);
+
+    const rawEntryFile = typeof rec.entryFile === 'string' && rec.entryFile.trim()
+      ? rec.entryFile
+      : 'index.html';
+    const entryFile = normalizeSafeProjectPath(rawEntryFile);
+    if (!entryFile) {
+      throw new GeminiBackendError(
+        'La ruta del archivo de entrada no es segura.',
+        400,
+        'UNSAFE_ENTRY_FILE_PATH',
+      );
+    }
     if (!Array.isArray(rec.files)) {
       throw new GeminiBackendError(
         `Los archivos de Diseño ${versionId} deben enviarse como una lista válida.`,
@@ -216,21 +248,32 @@ function sanitizeVariantsPayload(raw: unknown): VariantPromptInput[] {
     }
 
     const files: VariantPromptInput['files'] = [];
+    const seenPaths = new Set<string>();
     for (const f of rec.files) {
-      if (!f || typeof f !== 'object') {
-        continue;
+      if (!f || typeof f !== 'object' || Array.isArray(f)) {
+        throw new GeminiBackendError('Formato de archivo inválido.', 400, 'INVALID_FILE');
       }
       const fRec = f as Record<string, unknown>;
-      const path = typeof fRec.path === 'string' ? fRec.path.trim() : '';
+      const rawPath = typeof fRec.path === 'string' ? fRec.path : '';
+      const path = normalizeSafeProjectPath(rawPath);
       const type = typeof fRec.type === 'string' ? fRec.type.trim() : 'other';
       const content = typeof fRec.content === 'string' ? fRec.content : '';
-      if (!isSafeRelativeProjectPath(path)) {
+      if (!path) {
         throw new GeminiBackendError(
-          `Ruta de archivo rechazada por seguridad: "${path}".`,
+          `Ruta de archivo rechazada por seguridad: "${rawPath}".`,
           400,
           'UNSAFE_FILE_PATH',
         );
       }
+      const pathKey = path.toLocaleLowerCase('en-US');
+      if (seenPaths.has(pathKey)) {
+        throw new GeminiBackendError(
+          `La variante ${versionId} contiene una ruta de archivo duplicada: "${path}".`,
+          400,
+          'DUPLICATE_FILE_PATH',
+        );
+      }
+      seenPaths.add(pathKey);
       if (type === 'asset') {
         continue;
       }
