@@ -442,43 +442,55 @@ async function withExpressAiServer(
   aiClientOverride: GeminiClientLike,
   fn: (baseUrl: string, authHeaders: Record<string, string>) => Promise<void>,
 ): Promise<void> {
-  const cfg = getServerAiConfig({
-    NODE_ENV: 'development',
-    GEMINI_API_KEY: 'test-key-local-only',
-    TRUST_PROXY_DISABLED: 'true',
-    DPS_ACCESS_PASSWORD: 'test-password-only',
-  });
-  const app = createBaseExpressApp(cfg, { aiClientOverride });
-  const server = http.createServer(app);
-  await new Promise<void>((resolve) => {
-    server.listen(0, '127.0.0.1', () => resolve());
-  });
-  const addr = server.address();
-  assert.ok(addr && typeof addr === 'object');
-  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const previousGeminiApiKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key-local-only';
+
   try {
-    const loginResponse = await fetch(`${baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
+    const cfg = getServerAiConfig({
+      NODE_ENV: 'development',
+      GEMINI_API_KEY: 'test-key-local-only',
+      TRUST_PROXY_DISABLED: 'true',
+      DPS_ACCESS_PASSWORD: 'test-password-only',
+    });
+    const app = createBaseExpressApp(cfg, { aiClientOverride });
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+    const addr = server.address();
+    assert.ok(addr && typeof addr === 'object');
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    try {
+      const loginResponse = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: baseUrl,
+        },
+        body: JSON.stringify({ password: 'test-password-only' }),
+      });
+      assert.equal(loginResponse.status, 200);
+      const loginData = await loginResponse.json() as { csrfToken: string };
+      const cookie = loginResponse.headers.get('set-cookie')?.split(';', 1)[0];
+      assert.ok(cookie);
+      const authHeaders = {
+        Cookie: cookie,
         Origin: baseUrl,
-      },
-      body: JSON.stringify({ password: 'test-password-only' }),
-    });
-    assert.equal(loginResponse.status, 200);
-    const loginData = await loginResponse.json() as { csrfToken: string };
-    const cookie = loginResponse.headers.get('set-cookie')?.split(';', 1)[0];
-    assert.ok(cookie);
-    const authHeaders = {
-      Cookie: cookie,
-      Origin: baseUrl,
-      'X-CSRF-Token': loginData.csrfToken,
-    };
-    await fn(baseUrl, authHeaders);
+        'X-CSRF-Token': loginData.csrfToken,
+      };
+      await fn(baseUrl, authHeaders);
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+      });
+    }
   } finally {
-    await new Promise<void>((resolve, reject) => {
-      server.close((err) => (err ? reject(err) : resolve()));
-    });
+    if (previousGeminiApiKey === undefined) {
+      delete process.env.GEMINI_API_KEY;
+    } else {
+      process.env.GEMINI_API_KEY = previousGeminiApiKey;
+    }
   }
 }
 
