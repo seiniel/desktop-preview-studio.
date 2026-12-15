@@ -82,6 +82,8 @@ import {
   renameProject,
   restoreVersionCheckpoint,
   saveProject,
+  overwriteProjectAfterConflict,
+  ProjectRevisionConflictError,
   saveVersionCheckpoint,
   setLastProjectId,
 } from './services/projectStorage';
@@ -143,6 +145,7 @@ function VersionBAppContent() {
   const [isCleanMode, setIsCleanMode] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [apiNotice, setApiNotice] = useState<string | null>(null);
+  const [revisionConflict, setRevisionConflict] = useState<{ local: VersionBProject; latest: VersionBProject } | null>(null);
 
   const [desktopChatPct, setDesktopChatPct] = useState<number>(30);
   const [landscapeChatPct, setLandscapeChatPct] = useState<number>(30);
@@ -160,6 +163,58 @@ function VersionBAppContent() {
   const [pendingDiffReview, setPendingDiffReview] =
     useState<PendingDiffReview | null>(null);
   const [isDiffModalOpen, setIsDiffModalOpen] = useState<boolean>(false);
+
+  const persistProject = useCallback(async (project: VersionBProject): Promise<VersionBProject> => {
+    try {
+      const saved = await saveProject(project);
+      if (activeProjectRef.current?.id === saved.id) {
+        activeProjectRef.current = saved;
+        setActiveProject(saved);
+      }
+      return saved;
+    } catch (error) {
+      if (error instanceof ProjectRevisionConflictError) {
+        setRevisionConflict({ local: project, latest: error.latestProject });
+        setApiNotice('Se detectaron cambios guardados desde otra sesión. Resuelve el conflicto para continuar.');
+      }
+      throw error;
+    }
+  }, []);
+
+  const handleReloadLatestProject = useCallback(() => {
+    if (!revisionConflict) return;
+    const latest = revisionConflict.latest;
+    setRevisionConflict(null);
+    activeProjectRef.current = latest;
+    messagesRef.current = latest.messages;
+    setActiveProject(latest);
+    setMessages(latest.messages);
+    setActiveVersion(latest.activeVersion);
+    setTargetVersion(latest.activeVersion);
+    setApiNotice('Se cargó la última versión guardada. Los cambios locales pendientes fueron descartados.');
+  }, [revisionConflict]);
+
+  const handleOverwriteLatestProject = useCallback(async () => {
+    if (!revisionConflict) return;
+    const confirmed = window.confirm('¿Sobrescribir la versión guardada con tus cambios locales? Esta acción reemplazará los cambios de la otra sesión.');
+    if (!confirmed) return;
+    try {
+      const saved = await overwriteProjectAfterConflict(revisionConflict.local, revisionConflict.latest.revision ?? 0);
+      setRevisionConflict(null);
+      activeProjectRef.current = saved;
+      messagesRef.current = saved.messages;
+      setActiveProject(saved);
+      setMessages(saved.messages);
+      setApiNotice('Tus cambios locales se guardaron sobre la última versión.');
+    } catch (error) {
+      if (error instanceof ProjectRevisionConflictError) {
+        setRevisionConflict({ local: revisionConflict.local, latest: error.latestProject });
+        setApiNotice('El proyecto volvió a cambiar. Revisa la versión más reciente antes de sobrescribir.');
+      } else {
+        setApiNotice(error instanceof Error ? error.message : 'No se pudo sobrescribir el proyecto.');
+      }
+    }
+  }, [revisionConflict]);
 
   const applyProjectToEditor = useCallback((project: VersionBProject) => {
     activeEditRequestRef.current = false;
@@ -609,7 +664,7 @@ function VersionBAppContent() {
           externalUrl: payload.url,
           updatedAt: Date.now(),
         };
-        await saveProject(updated);
+        await persistProject(updated);
         activeProjectRef.current = updated;
         setActiveProject(updated);
         setCompareMode('single');
@@ -813,7 +868,7 @@ function VersionBAppContent() {
     };
     activeProjectRef.current = updated;
     setActiveProject(updated);
-    void saveProject(updated).catch(() => {
+    void persistProject(updated).catch(() => {
       setApiNotice('No se pudo guardar el cambio de diseño en IndexedDB.');
     });
   }, []);
@@ -888,7 +943,7 @@ function VersionBAppContent() {
         };
         activeProjectRef.current = updatedAfterAssistant;
         setActiveProject(updatedAfterAssistant);
-        void saveProject(updatedAfterAssistant).catch(() => {
+        void persistProject(updatedAfterAssistant).catch(() => {
           setApiNotice('No se pudo guardar la respuesta en IndexedDB.');
         });
       }
@@ -944,7 +999,7 @@ function VersionBAppContent() {
         };
         activeProjectRef.current = updatedAfterUser;
         setActiveProject(updatedAfterUser);
-        void saveProject(updatedAfterUser).catch(() => {
+        void persistProject(updatedAfterUser).catch(() => {
           setApiNotice('No se pudo guardar el mensaje en IndexedDB.');
         });
       }
@@ -1199,7 +1254,7 @@ function VersionBAppContent() {
           project: normalizedCurrent,
           bundle: review.bundle,
         });
-        await saveProject(committed);
+        await persistProject(committed);
         activeProjectRef.current = committed;
         setActiveProject(committed);
         setPendingDiffReview(null);
@@ -1587,6 +1642,17 @@ function VersionBAppContent() {
             <span>Salir</span>
           </button>
         </div>
+      )}
+
+      {revisionConflict && (
+        <section role="alertdialog" aria-modal="true" aria-labelledby="revision-conflict-title" className="flex shrink-0 flex-col gap-2 border-b border-amber-500/40 bg-[#211A10] px-4 py-3 text-sm text-[#FDE68A]">
+          <h2 id="revision-conflict-title" className="font-semibold">Conflicto de versiones</h2>
+          <p>Este proyecto fue modificado en otra sesión. Tus cambios locales siguen disponibles.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={handleReloadLatestProject} className="min-h-9 rounded-md border border-[#8B6B35] px-3 font-medium hover:bg-[#352817]">Recargar versión guardada</button>
+            <button type="button" onClick={() => void handleOverwriteLatestProject()} className="min-h-9 rounded-md bg-amber-500 px-3 font-semibold text-black hover:bg-amber-400">Sobrescribir versión guardada</button>
+          </div>
+        </section>
       )}
 
       {apiNotice && (
