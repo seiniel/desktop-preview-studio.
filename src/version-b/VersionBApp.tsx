@@ -209,6 +209,8 @@ function VersionBAppContent() {
       messagesRef.current = saved.messages;
       setActiveProject(saved);
       setMessages(saved.messages);
+      setActiveVersion(saved.activeVersion);
+      setTargetVersion(saved.activeVersion);
       setApiNotice('Tus cambios locales se guardaron sobre la última versión.');
     } catch (error) {
       if (error instanceof ProjectRevisionConflictError) {
