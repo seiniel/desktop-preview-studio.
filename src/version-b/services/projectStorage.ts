@@ -907,8 +907,7 @@ export async function duplicateDesignVersion(options: {
   targetVersion: VersionId;
 }): Promise<VersionBProject> {
   const updatedProject = buildDuplicatedProjectState(options);
-  await saveProject(updatedProject);
-  return updatedProject;
+  return saveProject(updatedProject);
 }
 
 export async function openProject(
