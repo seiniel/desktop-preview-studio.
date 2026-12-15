@@ -15,6 +15,8 @@ import {
   getProjectById,
   listProjects,
   openProject,
+  ProjectRevisionConflictError,
+  overwriteProjectAfterConflict,
   renameProject,
   restoreVersionCheckpoint,
   saveProject,
@@ -110,6 +112,15 @@ function createMockIndexedDBEnvironment() {
 
           const tx: Record<string, unknown> = {
             error: null,
+            abort() {
+              if (closedOrCompleted) return;
+              closedOrCompleted = true;
+              tx.error = new Error('Transaction aborted');
+              queue.length = 0;
+              if (typeof tx.onabort === 'function') {
+                (tx.onabort as (ev: unknown) => void)({ target: tx });
+              }
+            },
             oncomplete: null,
             onerror: null,
             onabort: null,
@@ -333,6 +344,61 @@ test('Fase 2.1 y 2.2: creación y persistencia de proyectos completamente vacío
     assert.equal(reopened.sourceKind, 'blank');
     assert.equal(reopened.versions.A.files.length, 0);
     assert.equal(reopened.versions.B.files.length, 0);
+  } finally {
+    harness.restore();
+  }
+});
+
+test('Control de concurrencia: rechaza revisiones obsoletas y permite sobrescribir con comprobación CAS', async () => {
+  const harness = withMockIndexedDB();
+  try {
+    const original = await createProject('Proyecto concurrente');
+    const firstSave = await saveProject({
+      ...original,
+      messages: [...original.messages, {
+        id: 'first-write',
+        role: 'assistant',
+        targetVersion: 'A',
+        timestamp: '10:00',
+        content: 'Primera sesión',
+      }],
+    });
+    assert.equal(firstSave.revision, 1);
+
+    const staleSession = {
+      ...original,
+      messages: [...original.messages, {
+        id: 'stale-write',
+        role: 'assistant',
+        targetVersion: 'A',
+        timestamp: '10:01',
+        content: 'Cambios de la segunda sesión',
+      }],
+    };
+
+    await assert.rejects(
+      () => saveProject(staleSession),
+      (error: unknown) => {
+        assert.ok(error instanceof ProjectRevisionConflictError);
+        assert.equal(error.latestProject.revision, 1);
+        assert.equal(error.latestProject.messages.at(-1)?.content, 'Primera sesión');
+        return true;
+      },
+    );
+
+    const overwritten = await overwriteProjectAfterConflict(staleSession, 1);
+    assert.equal(overwritten.revision, 2);
+    assert.equal(overwritten.messages.at(-1)?.content, 'Cambios de la segunda sesión');
+
+    const thirdSession = await getProjectById(original.id);
+    assert.ok(thirdSession);
+    assert.equal(thirdSession.revision, 2);
+    assert.equal(thirdSession.messages.at(-1)?.content, 'Cambios de la segunda sesión');
+
+    await assert.rejects(
+      () => overwriteProjectAfterConflict(firstSave, 1),
+      (error: unknown) => error instanceof ProjectRevisionConflictError && error.latestProject.revision === 2,
+    );
   } finally {
     harness.restore();
   }
