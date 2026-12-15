@@ -512,6 +512,37 @@ export function applyFilePatchToText(
         `No se puede eliminar "${patch.targetPath}" porque no existe en esta variante.`,
       );
     }
+
+    const normalizedOriginal = originalContent
+      .replace(/^\\uFEFF/, '')
+      .replace(/\\r\\n/g, '\\n');
+    const originalLines = normalizedOriginal.split('\\n');
+    if (originalLines[originalLines.length - 1] === '' && normalizedOriginal.endsWith('\\n')) {
+      originalLines.pop();
+    }
+
+    const deletedLines: string[] = [];
+    for (const hunk of patch.hunks) {
+      for (const line of hunk.lines) {
+        if (line.kind !== 'remove') {
+          throw new Error(
+            `El parche de eliminación de "${patch.targetPath}" contiene líneas que no son eliminaciones.`,
+          );
+        }
+        deletedLines.push(line.content);
+      }
+    }
+
+    if (
+      patch.hunks.length === 0 ||
+      deletedLines.length !== originalLines.length ||
+      deletedLines.some((line, index) => line !== originalLines[index])
+    ) {
+      throw new Error(
+        `No se puede eliminar "${patch.targetPath}": el contenido del parche no coincide exactamente con el archivo actual.`,
+      );
+    }
+
     return null;
   }
 
