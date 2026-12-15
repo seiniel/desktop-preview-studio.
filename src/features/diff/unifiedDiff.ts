@@ -82,6 +82,7 @@ export function parseUnifiedDiff(rawDiff: string): FileDiffPatch[] {
 
   const lines = cleaned.split('\n');
   const patches: FileDiffPatch[] = [];
+  const seenTargetPaths = new Set<string>();
 
   let i = 0;
   while (i < lines.length) {
@@ -125,6 +126,15 @@ export function parseUnifiedDiff(rawDiff: string): FileDiffPatch[] {
     const action: FileDiffPatch['action'] =
       oldPath === null ? 'create' : newPath === null ? 'delete' : 'modify';
     const targetPath = (newPath ?? oldPath) as string;
+    const targetPathKey = targetPath.toLocaleLowerCase('en-US');
+    if (seenTargetPaths.has(targetPathKey)) {
+      throw new Error(`El Unified Diff contiene más de un bloque para "${targetPath}".`);
+    }
+    seenTargetPaths.add(targetPathKey);
+
+    if (action === 'modify' && oldPath !== newPath) {
+      throw new Error('No se permiten renombrados de archivos mediante Unified Diff.');
+    }
 
     const hunks: DiffHunk[] = [];
     let addedLines = 0;
@@ -142,15 +152,6 @@ export function parseUnifiedDiff(rawDiff: string): FileDiffPatch[] {
           continue;
         }
         // Si el modelo omitió la cabecera @@ tras +++ b/... y empezó directo con líneas de diff
-        if (
-          hunks.length === 0 &&
-          (current.startsWith(' ') ||
-            current.startsWith('+') ||
-            current.startsWith('-'))
-        ) {
-          lines.splice(i, 0, '@@ -1,1 +1,1 @@');
-          continue;
-        }
         throw new Error(
           `Sintaxis Unified Diff inválida cerca de "${current}" en ${targetPath}.`,
         );
@@ -172,9 +173,24 @@ export function parseUnifiedDiff(rawDiff: string): FileDiffPatch[] {
       const newCount =
         hunkMatch[4] !== undefined ? Number(hunkMatch[4]) : 1;
 
+      if (
+        !Number.isSafeInteger(oldStart) ||
+        !Number.isSafeInteger(newStart) ||
+        !Number.isSafeInteger(oldCount) ||
+        !Number.isSafeInteger(newCount) ||
+        oldCount < 0 ||
+        newCount < 0 ||
+        (oldCount === 0 && oldStart < 0) ||
+        (newCount === 0 && newStart < 0)
+      ) {
+        throw new Error(`Conteos de hunk inválidos en ${targetPath}.`);
+      }
+
       const hunkLines: DiffLine[] = [];
       let oldCursor = oldStart;
       let newCursor = newStart;
+      let consumedOldLines = 0;
+      let consumedNewLines = 0;
 
       i += 1;
       while (i < lines.length) {
@@ -196,6 +212,7 @@ export function parseUnifiedDiff(rawDiff: string): FileDiffPatch[] {
         const body = hunkLine.slice(1);
 
         if (prefix === '+') {
+          consumedNewLines += 1;
           hunkLines.push({
             kind: 'add',
             content: body,
@@ -204,6 +221,7 @@ export function parseUnifiedDiff(rawDiff: string): FileDiffPatch[] {
           newCursor += 1;
           addedLines += 1;
         } else if (prefix === '-') {
+          consumedOldLines += 1;
           hunkLines.push({
             kind: 'remove',
             content: body,
@@ -211,9 +229,9 @@ export function parseUnifiedDiff(rawDiff: string): FileDiffPatch[] {
           });
           oldCursor += 1;
           removedLines += 1;
-        } else if (prefix === ' ' || hunkLine === '') {
-          // Línea de contexto (o línea vacía sin espacio inicial)
-          const contextContent = prefix === ' ' ? body : '';
+        } else if (prefix === ' ') {
+          consumedOldLines += 1;
+          consumedNewLines += 1;
           hunkLines.push({
             kind: 'context',
             content: contextContent,
@@ -223,15 +241,9 @@ export function parseUnifiedDiff(rawDiff: string): FileDiffPatch[] {
           oldCursor += 1;
           newCursor += 1;
         } else {
-          // Línea de contexto a la que el modelo omitió el espacio inicial
-          hunkLines.push({
-            kind: 'context',
-            content: hunkLine,
-            oldLineNumber: oldCursor,
-            newLineNumber: newCursor,
-          });
-          oldCursor += 1;
-          newCursor += 1;
+          throw new Error(
+            `Línea de hunk inválida en ${targetPath}: falta el prefijo de contexto, adición o eliminación.`,
+          );
         }
 
         i += 1;
@@ -239,6 +251,11 @@ export function parseUnifiedDiff(rawDiff: string): FileDiffPatch[] {
 
       if (hunkLines.length === 0) {
         throw new Error(`El hunk "${current}" en ${targetPath} está vacío.`);
+      }
+      if (consumedOldLines !== oldCount || consumedNewLines !== newCount) {
+        throw new Error(
+          `Conteos inconsistentes en ${targetPath}: la cabecera declara -${oldCount}/+${newCount}, pero el bloque contiene -${consumedOldLines}/+${consumedNewLines}.`,
+        );
       }
 
       hunks.push({
