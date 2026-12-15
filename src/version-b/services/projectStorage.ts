@@ -170,6 +170,7 @@ function normalizeProject(raw: Partial<VersionBProject>): VersionBProject {
     externalUrl: raw.externalUrl,
     createdAt: raw.createdAt ?? now,
     updatedAt: now,
+    revision: Number.isSafeInteger(raw.revision) && (raw.revision ?? -1) >= 0 ? raw.revision : 0,
     lastOpenedAt: raw.lastOpenedAt ?? now,
     activeVersion: raw.activeVersion ?? 'A',
     versions,
@@ -948,7 +949,20 @@ export async function openProject(
   });
 }
 
-export async function saveProject(project: VersionBProject): Promise<void> {
+export class ProjectRevisionConflictError extends Error {
+  readonly latestProject: VersionBProject;
+
+  constructor(latestProject: VersionBProject) {
+    super('Este proyecto fue modificado en otra sesión. Revisa la versión guardada antes de continuar.');
+    this.name = 'ProjectRevisionConflictError';
+    this.latestProject = latestProject;
+  }
+}
+
+async function persistProjectWithRevision(
+  project: VersionBProject,
+  expectedRevision: number,
+): Promise<VersionBProject> {
   const totalSizeBytes = calculateProjectDeduplicatedSize(project.versions);
   enforceProjectSizeLimit(totalSizeBytes);
 
@@ -957,23 +971,65 @@ export async function saveProject(project: VersionBProject): Promise<void> {
     const tx = db.transaction([STORE_PROJECTS, STORE_BLOBS], 'readwrite');
     const projectStore = tx.objectStore(STORE_PROJECTS);
     const blobStore = tx.objectStore(STORE_BLOBS);
+    let savedProject: VersionBProject | null = null;
+    let operationError: Error | null = null;
 
-    projectStore.put({
-      ...project,
-      totalSizeBytes,
-      updatedAt: Date.now(),
-    });
-    reconcileBlobRefCountsInTx(projectStore, blobStore);
+    const request = projectStore.get(project.id);
+    request.onsuccess = () => {
+      const raw = request.result as Partial<VersionBProject> | undefined;
+      if (!raw) {
+        operationError = new Error('El proyecto ya no existe o fue eliminado.');
+        tx.abort();
+        return;
+      }
 
+      const latest = normalizeProject(raw);
+      if (latest.revision !== expectedRevision) {
+        operationError = new ProjectRevisionConflictError(latest);
+        tx.abort();
+        return;
+      }
+
+      savedProject = {
+        ...project,
+        revision: latest.revision + 1,
+        totalSizeBytes,
+        updatedAt: Date.now(),
+      };
+      projectStore.put(savedProject);
+      reconcileBlobRefCountsInTx(projectStore, blobStore);
+    };
+
+    request.onerror = () => {
+      operationError = request.error ?? new Error('No se pudo comprobar la revisión del proyecto.');
+      tx.abort();
+    };
     tx.oncomplete = () => {
       db.close();
-      resolve();
+      if (savedProject) resolve(savedProject);
+      else reject(operationError ?? new Error('No se pudo guardar el proyecto.'));
+    };
+    tx.onabort = () => {
+      db.close();
+      reject(operationError ?? tx.error ?? new Error('La transacción de guardado fue cancelada.'));
     };
     tx.onerror = () => {
       db.close();
-      reject(tx.error ?? new Error('No se pudo actualizar el proyecto.'));
+      reject(operationError ?? tx.error ?? new Error('No se pudo actualizar el proyecto.'));
     };
   });
+}
+
+export async function saveProject(project: VersionBProject): Promise<VersionBProject> {
+  return persistProjectWithRevision(project, project.revision ?? 0);
+}
+
+/** Sobrescribe solo si la revisión observada al mostrar el conflicto sigue vigente. */
+export async function overwriteProjectAfterConflict(
+  project: VersionBProject,
+  expectedLatestRevision: number,
+): Promise<VersionBProject> {
+  return persistProjectWithRevision(project, expectedLatestRevision);
 }
 
 export async function renameProject(
