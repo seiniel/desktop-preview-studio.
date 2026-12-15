@@ -780,6 +780,22 @@ export async function importStaticFilesIntoProject(options: {
     const tx = db.transaction([STORE_PROJECTS, STORE_BLOBS], 'readwrite');
     const projectStore = tx.objectStore(STORE_PROJECTS);
     const blobStore = tx.objectStore(STORE_BLOBS);
+    let operationError: Error | null = null;
+
+    const currentRequest = projectStore.get(options.project.id);
+    currentRequest.onsuccess = () => {
+      const raw = currentRequest.result as Partial<VersionBProject> | undefined;
+      if (!raw) {
+        operationError = new Error('El proyecto ya no existe o fue eliminado.');
+        tx.abort();
+        return;
+      }
+      const latest = normalizeProject(raw);
+      if (latest.revision !== (options.project.revision ?? 0)) {
+        operationError = new ProjectRevisionConflictError(latest);
+        tx.abort();
+        return;
+      }
 
     for (const blobRec of options.blobs) {
       const getReq = blobStore.get(blobRec.sha256);
@@ -791,19 +807,22 @@ export async function importStaticFilesIntoProject(options: {
       };
     }
 
-    projectStore.put(updatedProject);
+    const savedProject = { ...updatedProject, revision: latest.revision + 1 };
+    projectStore.put(savedProject);
     reconcileBlobRefCountsInTx(projectStore, blobStore);
-
+    Object.assign(updatedProject, savedProject);
+    };
     tx.oncomplete = () => {
       db.close();
       resolve(updatedProject);
     };
+    tx.onabort = () => {
+      db.close();
+      reject(operationError ?? tx.error ?? new Error('No se pudieron guardar los archivos importados.'));
+    };
     tx.onerror = () => {
       db.close();
-      reject(
-        tx.error ??
-          new Error('No se pudieron guardar los archivos importados.'),
-      );
+      reject(operationError ?? tx.error ?? new Error('No se pudieron guardar los archivos importados.'));
     };
   });
 }
@@ -842,23 +861,7 @@ export async function saveVersionCheckpoint(options: {
     updatedAt: now,
   };
 
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_PROJECTS, STORE_BLOBS], 'readwrite');
-    const projectStore = tx.objectStore(STORE_PROJECTS);
-    const blobStore = tx.objectStore(STORE_BLOBS);
-    projectStore.put(updatedProject);
-    reconcileBlobRefCountsInTx(projectStore, blobStore);
-
-    tx.oncomplete = () => {
-      db.close();
-      resolve(updatedProject);
-    };
-    tx.onerror = () => {
-      db.close();
-      reject(tx.error ?? new Error('No se pudo guardar el checkpoint.'));
-    };
-  });
+  return saveProject(updatedProject);
 }
 
 export async function restoreVersionCheckpoint(options: {
@@ -895,8 +898,7 @@ export async function restoreVersionCheckpoint(options: {
     updatedAt: now,
   };
 
-  await saveProject(updatedProject);
-  return updatedProject;
+  return saveProject(updatedProject);
 }
 
 export async function duplicateDesignVersion(options: {
@@ -1062,6 +1064,7 @@ export async function renameProject(
       const normalized = normalizeProject(raw);
       updatedProject = {
         ...normalized,
+        revision: normalized.revision + 1,
         name: validatedName,
         updatedAt: Date.now(),
       };
