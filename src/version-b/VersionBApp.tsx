@@ -813,7 +813,7 @@ function VersionBAppContent() {
       activeProjectRef.current = updated;
       setActiveProject(updated);
       try {
-        await saveProject(updated);
+        await persistProject(updated);
         setApiNotice(`Script externo autorizado para este proyecto: ${scriptUrl}`);
       } catch {
         setApiNotice(
