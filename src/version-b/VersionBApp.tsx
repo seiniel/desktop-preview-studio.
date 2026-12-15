@@ -816,15 +816,17 @@ function VersionBAppContent() {
         allowedExternalScripts: [...current.allowedExternalScripts, scriptUrl],
         updatedAt: Date.now(),
       };
-      activeProjectRef.current = updated;
-      setActiveProject(updated);
       try {
-        await persistProject(updated);
+        const saved = await persistProject(updated);
+        activeProjectRef.current = saved;
+        setActiveProject(saved);
         setApiNotice(`Script externo autorizado para este proyecto: ${scriptUrl}`);
-      } catch {
-        setApiNotice(
-          'No se pudo guardar la autorización del script externo en IndexedDB.',
-        );
+      } catch (error) {
+        if (!(error instanceof ProjectRevisionConflictError)) {
+          setApiNotice(
+            'No se pudo guardar la autorización del script externo en IndexedDB.',
+          );
+        }
       }
     },
     [],
@@ -1260,9 +1262,9 @@ function VersionBAppContent() {
           project: normalizedCurrent,
           bundle: review.bundle,
         });
-        await persistProject(committed);
-        activeProjectRef.current = committed;
-        setActiveProject(committed);
+        const saved = await persistProject(committed);
+        activeProjectRef.current = saved;
+        setActiveProject(saved);
         setPendingDiffReview(null);
         setIsDiffModalOpen(false);
 
