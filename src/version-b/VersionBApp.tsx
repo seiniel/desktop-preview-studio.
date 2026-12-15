@@ -185,14 +185,9 @@ function VersionBAppContent() {
     if (!revisionConflict) return;
     const latest = revisionConflict.latest;
     setRevisionConflict(null);
-    activeProjectRef.current = latest;
-    messagesRef.current = latest.messages;
-    setActiveProject(latest);
-    setMessages(latest.messages);
-    setActiveVersion(latest.activeVersion);
-    setTargetVersion(latest.activeVersion);
+    applyProjectToEditor(latest);
     setApiNotice('Se cargó la última versión guardada. Los cambios locales pendientes fueron descartados.');
-  }, [revisionConflict]);
+  }, [revisionConflict, applyProjectToEditor]);
 
   const handleOverwriteLatestProject = useCallback(async () => {
     if (!revisionConflict) return;
@@ -664,9 +659,9 @@ function VersionBAppContent() {
           externalUrl: payload.url,
           updatedAt: Date.now(),
         };
-        await persistProject(updated);
-        activeProjectRef.current = updated;
-        setActiveProject(updated);
+        const saved = await persistProject(updated);
+        activeProjectRef.current = saved;
+        setActiveProject(saved);
         setCompareMode('single');
         setApiNotice(
           'URL externa cargada en modo solo visualización (sin edición IA).',
