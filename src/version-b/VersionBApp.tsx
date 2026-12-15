@@ -185,9 +185,18 @@ function VersionBAppContent() {
     if (!revisionConflict) return;
     const latest = revisionConflict.latest;
     setRevisionConflict(null);
-    applyProjectToEditor(latest);
+    activeEditRequestRef.current = false;
+    setIsGenerating(false);
+    setPendingDiffReview(null);
+    setIsDiffModalOpen(false);
+    activeProjectRef.current = latest;
+    messagesRef.current = latest.messages;
+    setActiveProject(latest);
+    setActiveVersion(latest.activeVersion);
+    setMessages(latest.messages);
+    setTargetVersion(latest.activeVersion);
     setApiNotice('Se cargó la última versión guardada. Los cambios locales pendientes fueron descartados.');
-  }, [revisionConflict, applyProjectToEditor]);
+  }, [revisionConflict]);
 
   const handleOverwriteLatestProject = useCallback(async () => {
     if (!revisionConflict) return;
