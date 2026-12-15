@@ -739,7 +739,25 @@ test('Proyecto en blanco: superficie #FFFFFF pura, creación desde cero con IA, 
           summary: createData.summary,
         })),
       });
-      assert.equal(createBundle.valid, true);
+      assert.equal(
+        createBundle.valid,
+        true,
+        [
+          'El bundle del proyecto en blanco no superó la validación.',
+          ...createBundle.globalErrors.map((error) => `Global: ${error}`),
+          ...createBundle.variantPatches.flatMap((variantPatch) =>
+            variantPatch.validationErrors.map(
+              (error) => `Diseño ${variantPatch.versionId}: ${error}`,
+            ),
+          ),
+          ...createBundle.variantPatches.flatMap((variantPatch) =>
+            variantPatch.validationChecksPassed.map(
+              (check) => `Validación superada (${variantPatch.versionId}): ${check}`,
+            ),
+          ),
+          ...createData.patches.map((patch) => patch.unifiedDiff),
+        ].join('\\n'),
+      );
       assert.equal(createBundle.hasAnyDestructiveChanges, false);
 
       const committedAfterCreate = buildCommittedProjectFromPreparedPatches({
