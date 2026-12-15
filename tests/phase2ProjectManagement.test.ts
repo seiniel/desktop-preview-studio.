@@ -381,19 +381,19 @@ test('Control de concurrencia: rechaza revisiones obsoletas y permite sobrescrib
       (error: unknown) => {
         assert.ok(error instanceof ProjectRevisionConflictError);
         assert.equal(error.latestProject.revision, 1);
-        assert.equal(error.latestProject.messages.at(-1)?.content, 'Primera sesión');
+        assert.equal(error.latestProject.messages[error.latestProject.messages.length - 1]?.content, 'Primera sesión');
         return true;
       },
     );
 
     const overwritten = await overwriteProjectAfterConflict(staleSession, 1);
     assert.equal(overwritten.revision, 2);
-    assert.equal(overwritten.messages.at(-1)?.content, 'Cambios de la segunda sesión');
+    assert.equal(overwritten.messages[overwritten.messages.length - 1]?.content, 'Cambios de la segunda sesión');
 
     const thirdSession = await getProjectById(original.id);
     assert.ok(thirdSession);
     assert.equal(thirdSession.revision, 2);
-    assert.equal(thirdSession.messages.at(-1)?.content, 'Cambios de la segunda sesión');
+    assert.equal(thirdSession.messages[thirdSession.messages.length - 1]?.content, 'Cambios de la segunda sesión');
 
     await assert.rejects(
       () => overwriteProjectAfterConflict(firstSave, 1),
