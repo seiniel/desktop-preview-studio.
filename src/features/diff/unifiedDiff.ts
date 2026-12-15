@@ -234,7 +234,7 @@ export function parseUnifiedDiff(rawDiff: string): FileDiffPatch[] {
           consumedNewLines += 1;
           hunkLines.push({
             kind: 'context',
-            content: contextContent,
+            content: body,
             oldLineNumber: oldCursor,
             newLineNumber: newCursor,
           });
