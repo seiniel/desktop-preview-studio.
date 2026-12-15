@@ -106,6 +106,8 @@ export interface VersionBProject {
   externalUrl?: string;
   createdAt: number;
   updatedAt: number;
+  /** Incrementa en cada modificación persistente del proyecto. */
+  revision?: number;
   lastOpenedAt: number;
   activeVersion: VersionId;
   versions: Record<VersionId, DesignVersion>;
