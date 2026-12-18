@@ -874,10 +874,10 @@ function VersionBAppContent() {
       activeVersion: version,
       updatedAt: Date.now(),
     };
-    activeProjectRef.current = updated;
-    setActiveProject(updated);
-    void persistProject(updated).catch(() => {
-      setApiNotice('No se pudo guardar el cambio de diseño en IndexedDB.');
+    void persistProject(updated).catch((error) => {
+      if (!(error instanceof ProjectRevisionConflictError)) {
+        setApiNotice('No se pudo guardar el cambio de diseño en IndexedDB.');
+      }
     });
   }, []);
 
@@ -949,10 +949,10 @@ function VersionBAppContent() {
           messages: nextAfterAssistant,
           updatedAt: Date.now(),
         };
-        activeProjectRef.current = updatedAfterAssistant;
-        setActiveProject(updatedAfterAssistant);
-        void persistProject(updatedAfterAssistant).catch(() => {
-          setApiNotice('No se pudo guardar la respuesta en IndexedDB.');
+        void persistProject(updatedAfterAssistant).catch((error) => {
+          if (!(error instanceof ProjectRevisionConflictError)) {
+            setApiNotice('No se pudo guardar la respuesta en IndexedDB.');
+          }
         });
       }
     },
@@ -1005,10 +1005,10 @@ function VersionBAppContent() {
           messages: nextAfterUser,
           updatedAt: Date.now(),
         };
-        activeProjectRef.current = updatedAfterUser;
-        setActiveProject(updatedAfterUser);
-        void persistProject(updatedAfterUser).catch(() => {
-          setApiNotice('No se pudo guardar el mensaje en IndexedDB.');
+        void persistProject(updatedAfterUser).catch((error) => {
+          if (!(error instanceof ProjectRevisionConflictError)) {
+            setApiNotice('No se pudo guardar el mensaje en IndexedDB.');
+          }
         });
       }
 
