@@ -30,6 +30,24 @@ const STORE_META = 'meta';
 const STORE_BLOBS = 'blobs';
 const KEY_LAST_PROJECT_ID = 'lastProjectId';
 
+const PROJECT_SYNC_CHANNEL = 'desktop-preview-studio-project-sync';
+
+function broadcastProjectRevision(project: Pick<VersionBProject, 'id' | 'revision'>): void {
+  if (typeof BroadcastChannel === 'undefined') return;
+  try {
+    const channel = new BroadcastChannel(PROJECT_SYNC_CHANNEL);
+    channel.postMessage({
+      type: 'project-revision-updated',
+      projectId: project.id,
+      revision: project.revision ?? 0,
+    });
+    channel.close();
+  } catch {
+    // La sincronización es una notificación auxiliar; CAS sigue protegiendo los guardados.
+  }
+}
+
+
 interface MetaRecord {
   key: string;
   value: string | null;
@@ -814,6 +832,7 @@ export async function importStaticFilesIntoProject(options: {
     };
     tx.oncomplete = () => {
       db.close();
+      broadcastProjectRevision(updatedProject);
       resolve(updatedProject);
     };
     tx.onabort = () => {
@@ -1007,8 +1026,12 @@ async function persistProjectWithRevision(
     };
     tx.oncomplete = () => {
       db.close();
-      if (savedProject) resolve(savedProject);
-      else reject(operationError ?? new Error('No se pudo guardar el proyecto.'));
+      if (savedProject) {
+        broadcastProjectRevision(savedProject);
+        resolve(savedProject);
+      } else {
+        reject(operationError ?? new Error('No se pudo guardar el proyecto.'));
+      }
     };
     tx.onabort = () => {
       db.close();
@@ -1085,6 +1108,7 @@ export async function renameProject(
         reject(new Error('No se pudo completar el renombrado del proyecto.'));
         return;
       }
+      broadcastProjectRevision(updatedProject);
       resolve(updatedProject);
     };
     tx.onerror = () => {
