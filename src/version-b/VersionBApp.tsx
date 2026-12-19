@@ -181,6 +181,57 @@ function VersionBAppContent() {
     }
   }, []);
 
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+
+    const channel = new BroadcastChannel('desktop-preview-studio-project-sync');
+    let disposed = false;
+
+    channel.onmessage = (event: MessageEvent<unknown>) => {
+      const data = event.data as {
+        type?: unknown;
+        projectId?: unknown;
+        revision?: unknown;
+      } | null;
+
+      if (
+        !data ||
+        data.type !== 'project-revision-updated' ||
+        typeof data.projectId !== 'string' ||
+        !Number.isSafeInteger(data.revision)
+      ) return;
+
+      const current = activeProjectRef.current;
+      if (!current || current.id !== data.projectId) return;
+      if ((data.revision as number) <= (current.revision ?? 0)) return;
+
+      void getProjectById(current.id).then((latest) => {
+        if (disposed || !latest) return;
+        const stillCurrent = activeProjectRef.current;
+        if (
+          !stillCurrent ||
+          stillCurrent.id !== latest.id ||
+          (latest.revision ?? 0) <= (stillCurrent.revision ?? 0)
+        ) return;
+
+        setRevisionConflict((existing) => ({
+          local: existing?.local ?? stillCurrent,
+          latest,
+        }));
+        setApiNotice('Otra pestaña guardó cambios en este proyecto. Revisa el conflicto antes de continuar.');
+      }).catch(() => {
+        if (!disposed) {
+          setApiNotice('Otra pestaña modificó el proyecto, pero no se pudo consultar la última versión. Recarga el proyecto antes de guardar.');
+        }
+      });
+    };
+
+    return () => {
+      disposed = true;
+      channel.close();
+    };
+  }, []);
+
   const handleReloadLatestProject = useCallback(() => {
     if (!revisionConflict) return;
     const latest = revisionConflict.latest;
