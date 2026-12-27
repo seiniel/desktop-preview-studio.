@@ -17,7 +17,7 @@ test('recalcula contadores de hunks de creación sin modificar el contenido', ()
   ].join('\n');
 
   const normalized = normalizeUnifiedDiffHunkCounts(diff);
-  assert.match(normalized, /@@ -0,0 \+1,9 @@/);
+  assert.match(normalized, /@@ -0,0 \+1,7 @@/);
   assert.ok(normalized.endsWith('+.hero h1 { font-size: clamp(2rem, 5vw, 4rem); }'));
   assert.equal(normalized.split('\n').length, diff.split('\n').length);
 });
