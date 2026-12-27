@@ -39,6 +39,54 @@ export interface ReferenceImageInput {
   data: string;
 }
 
+/**
+ * Recalcula únicamente los contadores de cada hunk a partir de sus líneas reales.
+ * No modifica el contenido del parche: la validación de rutas y coincidencia exacta
+ * sigue ejecutándose después, en el parser/aplicador de Unified Diff.
+ */
+export function normalizeUnifiedDiffHunkCounts(diff: string): string {
+  const lines = diff.replace(/\r\n/g, '\n').split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = lines[i].match(/^(\s*)@@\s+-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@(.*)$/);
+    if (!match) continue;
+
+    let oldCount = 0;
+    let newCount = 0;
+    let sawBody = false;
+    for (let j = i + 1; j < lines.length; j += 1) {
+      const line = lines[j];
+      if (line.startsWith('diff --git ') || line.startsWith('--- ')) break;
+      if (/^\s*@@/.test(line)) break;
+      if (line.startsWith('\\ No newline')) continue;
+      const prefix = line[0];
+      if (prefix === ' ') {
+        oldCount += 1;
+        newCount += 1;
+        sawBody = true;
+      } else if (prefix === '-') {
+        oldCount += 1;
+        sawBody = true;
+      } else if (prefix === '+') {
+        newCount += 1;
+        sawBody = true;
+      } else if (line === '' && j === lines.length - 1) {
+        continue;
+      } else {
+        // No "reparar" bloques ambiguos: el parser seguro debe rechazarlos.
+        break;
+      }
+    }
+
+    if (!sawBody) continue;
+    const oldStart = Number(match[2]);
+    const newStart = Number(match[4]);
+    const oldRange = oldCount === 1 ? String(oldStart) : `${oldStart},${oldCount}`;
+    const newRange = newCount === 1 ? String(newStart) : `${newStart},${newCount}`;
+    lines[i] = `${match[1]}@@ -${oldRange} +${newRange} @@${match[6]}`;
+  }
+  return lines.join('\n');
+}
+
 export interface GeneratedPatchItem {
   versionId: 'A' | 'B';
   unifiedDiff: string;
@@ -297,8 +345,7 @@ const VALIDATION_CACHE_TTL_MS = 60_000;
 let validationCache: { key: string; entry: ValidationCacheEntry } | null = null;
 
 export function clearModelValidationCacheForTests(): void {
-  validationCache = null;
-}
+  validationCache = null;}
 
 async function invokeTrackedGenerateContent(params: {
   ai: GeminiClientLike;
@@ -598,7 +645,6 @@ export async function validateConfiguredModels(options?: {
       });
     }
   }
-
   const allModelsAvailable = results.every((r) => r.available);
   const primaryAvailable = results[0]?.available ?? false;
   const unavailableNames = results
@@ -897,8 +943,7 @@ export async function generateDesignDiffWithFailover(options: {
   instruction: string;
   targetVersion: 'A' | 'B' | 'both';
   variants: VariantPromptInput[];
-  conversationHistory: ConversationTurnInput[];
-  referenceImages?: ReferenceImageInput[];
+  conversationHistory: ConversationTurnInput[];  referenceImages?: ReferenceImageInput[];
   webSearchEnabled?: boolean;
   aiClientOverride?: GeminiClientLike;
 }): Promise<GeminiEditOutput> {
@@ -1069,12 +1114,15 @@ export async function generateDesignDiffWithFailover(options: {
           const diffLinesArr = Array.isArray(rec.diffLines)
             ? rec.diffLines.filter((l): l is string => typeof l === 'string')
             : null;
-          const diffText =
+          const rawDiffText =
             diffLinesArr && diffLinesArr.length > 0
               ? diffLinesArr.join('\n')
               : typeof rec.unifiedDiff === 'string'
                 ? rec.unifiedDiff
                 : '';
+          const diffText = rawDiffText
+            ? normalizeUnifiedDiffHunkCounts(rawDiffText)
+            : '';
           const touched = Array.isArray(rec.touchedPaths)
             ? rec.touchedPaths.filter((p): p is string => typeof p === 'string')
             : [];
@@ -1197,8 +1245,7 @@ export async function generateDesignDiffWithFailover(options: {
               Math.min(
                 modelsLeftAfterThis >= 2 ? 9_000 : 10_000,
                 Math.floor(remainingMs / (modelsLeftAfterThis + 1)) + 1_500,
-              ),
-            )
+              ),            )
           : Math.max(4_000, remainingMs - 500);
 
       let extraInputTokens = 0;
@@ -1497,7 +1544,6 @@ export async function generateDesignDiffWithFailover(options: {
                 ],
               }
             : groundedPrompt;
-
         for (const fallbackModel of cfg.configuredModels) {
           const remMs = deadlineAt - Date.now();
           if (remMs < 2_500) {
