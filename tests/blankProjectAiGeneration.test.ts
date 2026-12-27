@@ -29,6 +29,22 @@ import {
 } from '../src/version-b/services/projectStorage.ts';
 import type { TextProjectFile } from '../src/version-b/types.ts';
 
+test('conserva líneas vacías añadidas al normalizar diffs de archivos nuevos', () => {
+  const raw = [
+    '--- /dev/null',
+    '+++ b/index.html',
+    '@@ -0,0 +1,5 @@',
+    '+<main>',
+    '+  <h1>Hola</h1>',
+    '',
+    '+  <p>Arquitectura</p>',
+    '+</main>',
+  ].join('\\n');
+  const normalized = normalizeUnifiedDiffHunkCounts(raw);
+  assert.match(normalized, /@@ -0,0 \\+1,5 @@/);
+  assert.match(normalized, /<h1>Hola<\\/h1>\\n\\+\\n\\+  <p>/);
+});
+
 test('normaliza los conteos Unified Diff en bloques de creación con líneas vacías', () => {
   const raw = [
     '--- /dev/null',
