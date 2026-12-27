@@ -39,10 +39,10 @@ test('conserva líneas vacías añadidas al normalizar diffs de archivos nuevos'
     '',
     '+  <p>Arquitectura</p>',
     '+</main>',
-  ].join('\\n');
+  ].join('\n');
   const normalized = normalizeUnifiedDiffHunkCounts(raw);
-  assert.match(normalized, /@@ -0,0 \\+1,5 @@/);
-  assert.match(normalized, /<h1>Hola<\\/h1>\\n\\+\\n\\+  <p>/);
+  assert.match(normalized, /@@ -0,0 \+1,5 @@/);
+  assert.match(normalized, /<h1>Hola<\/h1>\n\+\n\+  <p>/);
 });
 
 test('normaliza los conteos Unified Diff en bloques de creación con líneas vacías', () => {
