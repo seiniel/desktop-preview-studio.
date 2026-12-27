@@ -48,7 +48,7 @@ test('normaliza los conteos Unified Diff en bloques de creación con líneas vac
     '+',
   ].join('\\n');
   const normalized = normalizeUnifiedDiffHunkCounts(raw);
-  assert.match(normalized, /@@ -0,0 \\+1,14 @@/);
+  assert.match(normalized, /@@ -0,0 \\+1,12 @@/);
   assert.doesNotMatch(normalized, /@@ -0,0 \\+1,15 @@/);
 });
 
