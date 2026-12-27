@@ -53,11 +53,28 @@ export function normalizeUnifiedDiffHunkCounts(diff: string): string {
     let oldCount = 0;
     let newCount = 0;
     let sawBody = false;
+    let isCreateHunk = false;
+    for (let k = i - 1; k >= 0; k -= 1) {
+      if (lines[k].startsWith('--- ')) {
+        isCreateHunk = lines[k].trim() === '--- /dev/null';
+        break;
+      }
+    }
     for (let j = i + 1; j < lines.length; j += 1) {
-      const line = lines[j];
+      let line = lines[j];
       if (line.startsWith('diff --git ') || (line.startsWith('--- ') && lines[j + 1]?.startsWith('+++ '))) break;
-      if (/^\s*@@/.test(line)) break;
+      if (/^\\s*@@/.test(line)) break;
       if (line.startsWith('\\ No newline')) continue;
+      if (line === '') {
+        if (j === lines.length - 1) continue;
+        if (isCreateHunk && !lines[j + 1]?.startsWith('--- ')) {
+          line = '+';
+          lines[j] = line;
+        } else {
+          // Una línea vacía sin prefijo en una modificación es ambigua.
+          break;
+        }
+      }
       const prefix = line[0];
       if (prefix === ' ') {
         oldCount += 1;
@@ -69,10 +86,7 @@ export function normalizeUnifiedDiffHunkCounts(diff: string): string {
       } else if (prefix === '+') {
         newCount += 1;
         sawBody = true;
-      } else if (line === '' && j === lines.length - 1) {
-        continue;
       } else {
-        // No "reparar" bloques ambiguos: el parser seguro debe rechazarlos.
         break;
       }
     }
