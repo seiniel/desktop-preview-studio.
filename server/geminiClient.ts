@@ -1588,12 +1588,16 @@ export async function generateDesignDiffWithFailover(options: {
               const diffLinesArr = Array.isArray(rec.diffLines)
                 ? rec.diffLines.filter((l): l is string => typeof l === 'string')
                 : null;
-              const diffText =
+              const rawDiffText =
                 diffLinesArr && diffLinesArr.length > 0
                   ? diffLinesArr.join('\n')
                   : typeof rec.unifiedDiff === 'string'
                     ? rec.unifiedDiff
                     : '';
+              // Mantener la misma normalización que la ruta principal de Gemini.
+              const diffText = rawDiffText
+                ? normalizeUnifiedDiffHunkCounts(rawDiffText)
+                : '';
               const touched = Array.isArray(rec.touchedPaths)
                 ? rec.touchedPaths.filter(
                     (p): p is string => typeof p === 'string',
