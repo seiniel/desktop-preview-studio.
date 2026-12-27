@@ -7,6 +7,7 @@ import { createBaseExpressApp } from '../server.ts';
 import { getServerAiConfig } from '../server/config.ts';
 import {
   buildDesignAgentPrompt,
+  normalizeUnifiedDiffHunkCounts,
   type GeminiClientLike,
 } from '../server/geminiClient.ts';
 import { resetRateLimiterStateForTests } from '../server/rateLimiter.ts';
@@ -27,6 +28,29 @@ import {
   saveProject,
 } from '../src/version-b/services/projectStorage.ts';
 import type { TextProjectFile } from '../src/version-b/types.ts';
+
+test('normaliza los conteos Unified Diff en bloques de creación con líneas vacías', () => {
+  const raw = [
+    '--- /dev/null',
+    '+++ b/index.html',
+    '@@ -0,0 +1,15 @@',
+    '+<!doctype html>',
+    '+<html lang="es">',
+    '+<head>',
+    '+  <meta charset="UTF-8">',
+    '+</head>',
+    '+<body>',
+    '+  <main>',
+    '+    <h1>Arquitectura</h1>',
+    '+  </main>',
+    '+</body>',
+    '+</html>',
+    '+',
+  ].join('\\n');
+  const normalized = normalizeUnifiedDiffHunkCounts(raw);
+  assert.match(normalized, /@@ -0,0 \\+1,14 @@/);
+  assert.doesNotMatch(normalized, /@@ -0,0 \\+1,15 @@/);
+});
 
 function cloneMockIdbValue<T>(value: T): T {
   if (value === null || typeof value !== 'object') {
