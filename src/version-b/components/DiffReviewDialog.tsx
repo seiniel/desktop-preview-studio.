@@ -45,6 +45,7 @@ export function DiffReviewDialog({
   const [destructiveConfirmed, setDestructiveConfirmed] = useState(false);
   const [bothVariantsConfirmed, setBothVariantsConfirmed] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
+  const [isRevisionConflict, setIsRevisionConflict] = useState(false);
 
   const { bundle, response, targetVersion } = review;
   const requiresDestructiveConfirm = bundle.hasAnyDestructiveChanges;
@@ -54,6 +55,7 @@ export function DiffReviewDialog({
     setDestructiveConfirmed(false);
     setBothVariantsConfirmed(false);
     setApplyError(null);
+    setIsRevisionConflict(false);
   }, [review.id]);
 
   useEffect(() => {
@@ -69,6 +71,7 @@ export function DiffReviewDialog({
   const canApply =
     bundle.valid &&
     !isBusy &&
+    !isRevisionConflict &&
     (!requiresDestructiveConfirm || destructiveConfirmed) &&
     (!requiresBothConfirm || bothVariantsConfirmed);
 
@@ -80,11 +83,18 @@ export function DiffReviewDialog({
     try {
       await onConfirmApply(review);
     } catch (err) {
-      setApplyError(
+      const message =
         err instanceof Error
           ? err.message
-          : 'No se pudieron guardar los cambios validados en IndexedDB.',
-      );
+          : 'No se pudieron guardar los cambios validados en IndexedDB.';
+      if (
+        /proyecto cambió desde que se generó|proyecto fue modificado en otra sesión/i.test(
+          message,
+        )
+      ) {
+        setIsRevisionConflict(true);
+      }
+      setApplyError(message);
     }
   };
 
@@ -437,7 +447,9 @@ export function DiffReviewDialog({
             <span>
               {isBusy
                 ? 'Guardando checkpoint...'
-                : 'Aplicar y guardar checkpoint'}
+                : isRevisionConflict
+                  ? 'Propuesta obsoleta'
+                  : 'Aplicar y guardar checkpoint'}
             </span>
           </button>
         </footer>
