@@ -1912,7 +1912,7 @@ function VersionBAppContent() {
         />
       )}
 
-      {isDiffModalOpen && pendingDiffReview && (
+      {pendingDiffReview && (isDiffModalOpen || !pendingDiffReview.bundle.valid) && (
         <DiffReviewDialog
           review={pendingDiffReview}
           isBusy={isStorageBusy}
