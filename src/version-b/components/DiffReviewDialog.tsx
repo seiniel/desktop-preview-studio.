@@ -12,6 +12,7 @@ import {
 
 export interface PendingDiffReview {
   id: string;
+  baseRevision: number;
   targetVersion: AITargetVersion;
   instruction: string;
   response: AiEditResponsePayload;
