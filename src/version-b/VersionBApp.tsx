@@ -1208,6 +1208,7 @@ function VersionBAppContent() {
         const reviewId = `rev-${Date.now()}`;
         const review: PendingDiffReview = {
           id: reviewId,
+          baseRevision: normalizedProject.revision ?? 0,
           targetVersion: target,
           instruction: content,
           response,
@@ -1281,6 +1282,11 @@ function VersionBAppContent() {
       const current = activeProjectRef.current;
       if (!current) {
         throw new Error('No hay proyecto activo para guardar el cambio.');
+      }
+      if ((current.revision ?? 0) !== review.baseRevision) {
+        throw new Error(
+          'El proyecto cambió desde que se generó esta propuesta. No se aplicaron los cambios para evitar sobrescribir trabajo más reciente. Recarga el proyecto y genera una nueva propuesta.',
+        );
       }
       setIsStorageBusy(true);
       try {
